@@ -1,0 +1,27 @@
+# 常用工具箱公网入口：独占 /tool（同时兼容 /tools 301 跳转至 /tool）
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tool-gateway
+  namespace: tool
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "64k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /tool
+            pathType: Prefix
+            backend:
+              service:
+                name: tool
+                port:
+                  number: 80
+          - path: /tools
+            pathType: Prefix
+            backend:
+              service:
+                name: tool
+                port:
+                  number: 80

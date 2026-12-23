@@ -1,0 +1,15 @@
+# Binaries & build outputs
+bin/
+*.exe
+*.out
+*.test
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local env
+.env
+.env.local

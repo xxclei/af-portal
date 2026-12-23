@@ -1,0 +1,41 @@
+{{define "content"}}
+<a class="back-link" href="/">← 返回 af 的博客首页</a>
+
+<article class="article-box">
+  <header class="article-header">
+    <div class="post-meta">
+      {{if .Post.Pinned}}<span class="pin-badge">置顶</span>{{end}}
+      <span>作者：af</span>
+      <span>·</span>
+      <span>{{.Post.Date}}</span>
+      <span>·</span>
+      <span>约 {{.Post.ReadMinutes}} 分钟阅读</span>
+    </div>
+    <h1>{{.Post.Title}}</h1>
+    <div class="post-tags">
+      {{range .Post.Tags}}
+      <a class="mini-tag" href="/?tag={{.}}"># {{.}}</a>
+      {{end}}
+    </div>
+  </header>
+
+  <div class="prose">
+    {{.Post.HTML}}
+  </div>
+</article>
+
+<nav class="post-nav">
+  {{if .Prev}}
+  <a href="/posts/{{.Prev.Slug}}">
+    <span>← 上一篇</span>
+    <strong>{{.Prev.Title}}</strong>
+  </a>
+  {{end}}
+  {{if .Next}}
+  <a href="/posts/{{.Next.Slug}}">
+    <span>下一篇 →</span>
+    <strong>{{.Next.Title}}</strong>
+  </a>
+  {{end}}
+</nav>
+{{end}}

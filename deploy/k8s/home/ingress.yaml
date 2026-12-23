@@ -1,0 +1,20 @@
+# 个人博客主页公网入口：接管根路径 /，与 game (/games,/play,/login...) 和 tool (/tool) 共用 k8s-1 ingress-nginx
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: home-gateway
+  namespace: home
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "64k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: home
+                port:
+                  number: 80

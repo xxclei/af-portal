@@ -1,0 +1,22 @@
+# Argo CD GitOps 应用声明：持续同步常用工具箱至 tool Namespace
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tool-box
+  namespace: argocd
+spec:
+  project: default
+  source:
+    # 公开仓库可直接走 HTTPS；若改为私有仓库，可切换为 ssh://git@ssh.github.com:443/xxclei/af-portal.git 并配只读 Deploy Key
+    repoURL: https://github.com/xxclei/af-portal.git
+    targetRevision: main
+    path: deploy/k8s/tool
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tool
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

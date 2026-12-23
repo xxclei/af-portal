@@ -1,0 +1,86 @@
+{{define "content"}}
+<section class="hero">
+  <div>
+    <div class="hero-eyebrow">● K8s Cluster Online · Namespace: home</div>
+    <h1>你好，我是 af</h1>
+    <p>一名折腾 Go、Kubernetes 与分布式系统的开发者。这里记录我的工程笔记，也作为我在自建集群上部署的各个应用模块的总入口。</p>
+  </div>
+  <div class="hero-stats">
+    <div class="stat-box">
+      <div class="stat-num">3</div>
+      <div class="stat-label">独立 Namespace</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-num">{{len .Modules}}</div>
+      <div class="stat-label">在线模块</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-num">{{.PostCount}}</div>
+      <div class="stat-label">技术文章</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <h2 class="sec-title">应用模块入口</h2>
+    <span class="sec-sub">同一公网网关，按 Namespace 独立部署与演进</span>
+  </div>
+  <div class="modules-grid">
+    {{range .Modules}}
+    <a class="module-card accent-{{.Accent}}" href="{{.Href}}">
+      <span class="module-badge">{{.Badge}}</span>
+      <h3>{{.Title}}</h3>
+      <p>{{.Description}}</p>
+      <div class="module-feats">
+        {{range .Features}}
+        <span class="feat-chip">{{.}}</span>
+        {{end}}
+      </div>
+      <div class="module-cta">
+        <span>{{.ActionText}}</span>
+        <span>→</span>
+      </div>
+    </a>
+    {{end}}
+  </div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <h2 class="sec-title">最新文章</h2>
+    <span class="sec-sub">Markdown 静态内嵌 · Git 推送即自动发布</span>
+  </div>
+
+  <div class="tag-bar">
+    <a class="tag-pill {{if eq .ActiveTag ""}}active{{end}}" href="/">全部</a>
+    {{range .AllTags}}
+    <a class="tag-pill {{if eq $.ActiveTag .}}active{{end}}" href="/?tag={{.}}">{{.}}</a>
+    {{end}}
+  </div>
+
+  <div class="posts-list">
+    {{range .Posts}}
+    <a class="post-card" href="/posts/{{.Slug}}">
+      <div class="post-meta">
+        {{if .Pinned}}<span class="pin-badge">置顶</span>{{end}}
+        <span>{{.Date}}</span>
+        <span>·</span>
+        <span>约 {{.ReadMinutes}} 分钟阅读</span>
+      </div>
+      <h3>{{.Title}}</h3>
+      <p class="post-summary">{{.Summary}}</p>
+      <div class="post-tags">
+        {{range .Tags}}
+        <span class="mini-tag"># {{.}}</span>
+        {{end}}
+      </div>
+    </a>
+    {{else}}
+    <div class="post-card">
+      <p class="post-summary" style="margin-bottom:0;">该标签下暂时还没有文章。</p>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

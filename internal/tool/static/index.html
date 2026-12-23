@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>af 常用工具箱 · 在线开发者工具集</title>
+  <script>
+    (function(){
+      var saved = localStorage.getItem("af-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --bg-elev: rgba(17, 24, 39, 0.84);
+      --bg-card: rgba(20, 29, 47, 0.88);
+      --bg-soft: rgba(30, 41, 59, 0.68);
+      --input-bg: #070b14;
+      --text: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --muted: #94a3b8;
+      --border: rgba(148, 163, 184, 0.17);
+      --border-hover: rgba(148, 163, 184, 0.35);
+      --accent: #22d3ee;
+      --accent-soft: rgba(34, 211, 238, 0.14);
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.14);
+      --err: #f87171;
+      --err-soft: rgba(248, 113, 113, 0.14);
+      --warn: #f59e0b;
+      --shadow: 0 18px 36px rgba(0, 0, 0, 0.28);
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elev: rgba(255, 255, 255, 0.9);
+      --bg-card: #ffffff;
+      --bg-soft: #f1f5f9;
+      --input-bg: #f8fafc;
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --muted: #64748b;
+      --border: rgba(15, 23, 42, 0.11);
+      --border-hover: rgba(15, 23, 42, 0.24);
+      --accent: #0891b2;
+      --accent-soft: rgba(8, 145, 178, 0.11);
+      --ok: #16a34a;
+      --ok-soft: rgba(22, 163, 74, 0.11);
+      --err: #dc2626;
+      --err-soft: rgba(220, 38, 38, 0.1);
+      --warn: #d97706;
+      --shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 10% 8%, var(--accent-soft), transparent 34%),
+        radial-gradient(circle at 90% 15%, rgba(99, 102, 241, 0.12), transparent 35%),
+        var(--bg);
+      display: flex;
+      flex-direction: column;
+      line-height: 1.55;
+    }
+    a { color: inherit; text-decoration: none; }
+    button, input, textarea, select { font-family: inherit; color: inherit; }
+
+    .nav-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 13px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 800;
+    }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #22d3ee 0%, #3b82f6 100%);
+      color: #06131f;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 0.96rem;
+    }
+    .brand-sub { display: block; font-size: 0.72rem; color: var(--muted); font-weight: 500; }
+    .nav-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .nav-link {
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .nav-link:hover, .nav-link.active { color: var(--text); background: var(--bg-soft); }
+    .theme-btn {
+      margin-left: 4px;
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+      border-radius: 9px;
+      padding: 6px 10px;
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+
+    .workspace {
+      max-width: 1200px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 26px 22px 54px;
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr);
+      gap: 20px;
+      flex: 1;
+    }
+    .sidebar {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+      height: fit-content;
+      position: sticky;
+      top: 78px;
+      box-shadow: var(--shadow);
+    }
+    .side-title {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 4px 10px 10px;
+    }
+    .tool-tab {
+      width: 100%;
+      text-align: left;
+      border: 1px solid transparent;
+      background: transparent;
+      padding: 10px 12px;
+      border-radius: 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+      transition: all 0.14s ease;
+    }
+    .tool-tab:hover { background: var(--bg-soft); color: var(--text); }
+    .tool-tab.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(34, 211, 238, 0.35);
+    }
+
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: var(--shadow);
+      display: none;
+    }
+    .panel.active { display: block; }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-head h2 { font-size: 1.22rem; }
+    .panel-head p { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .btn:hover { border-color: var(--border-hover); transform: translateY(-1px); }
+    .btn.primary {
+      background: var(--accent);
+      color: #06131f;
+      border-color: transparent;
+    }
+    .btn.primary:hover { filter: brightness(1.06); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .field-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    textarea, .text-input, select {
+      width: 100%;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 13px;
+      font-size: 0.88rem;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    textarea:focus, .text-input:focus, select:focus { border-color: var(--accent); }
+    textarea {
+      min-height: 260px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      line-height: 1.55;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    .status-bar {
+      margin-top: 12px;
+      padding: 9px 13px;
+      border-radius: 10px;
+      font-size: 0.83rem;
+      background: var(--bg-soft);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .status-bar.ok { background: var(--ok-soft); color: var(--ok); border-color: rgba(34, 197, 94, 0.3); }
+    .status-bar.err { background: var(--err-soft); color: var(--err); border-color: rgba(248, 113, 113, 0.35); }
+
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .kv-card {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+    }
+    .kv-card .k { font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; }
+    .kv-card .v { font-size: 0.94rem; font-weight: 700; word-break: break-all; }
+
+    .code-box {
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px 14px;
+      min-height: 120px;
+      max-height: 360px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86rem;
+    }
+    mark.hl {
+      background: rgba(34, 211, 238, 0.32);
+      color: inherit;
+      padding: 1px 2px;
+      border-radius: 4px;
+      outline: 1px solid var(--accent);
+    }
+    .diff-line { padding: 2px 8px; border-radius: 4px; }
+    .diff-add { background: var(--ok-soft); color: var(--ok); }
+    .diff-del { background: var(--err-soft); color: var(--err); }
+    .diff-same { color: var(--muted); }
+
+    .color-preview {
+      height: 110px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 12px 16px;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+
+    .toast {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(34, 211, 238, 0.4);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 18px 22px;
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    @media (max-width: 860px) {
+      .workspace { grid-template-columns: 1fr; }
+      .sidebar { position: static; display: flex; gap: 6px; overflow-x: auto; padding: 10px; }
+      .side-title { display: none; }
+      .tool-tab { width: auto; white-space: nowrap; margin-bottom: 0; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="nav-wrap">
+    <header class="nav">
+      <a class="brand" href="/tool">
+        <span class="avatar">T</span>
+        <span>
+          <span>af 常用工具箱</span>
+          <span class="brand-sub">Namespace: tool · 纯本地零延迟计算</span>
+        </span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="/">首页博客</a>
+        <a class="nav-link" href="/games">游戏中心</a>
+        <a class="nav-link active" href="/tool">常用工具箱</a>
+        <button class="theme-btn" id="theme-toggle" type="button">切换主题</button>
+      </nav>
+    </header>
+  </div>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="side-title">常用工具 (8)</div>
+      <button class="tool-tab active" data-tab="json"><span>{ }</span><span>JSON 格式化</span></button>
+      <button class="tool-tab" data-tab="codec"><span>⇄</span><span>Base64 / URL</span></button>
+      <button class="tool-tab" data-tab="timestamp"><span>⏱</span><span>时间戳转换</span></button>
+      <button class="tool-tab" data-tab="gen"><span>#</span><span>UUID / 密码 / Hash</span></button>
+      <button class="tool-tab" data-tab="regex"><span>.*</span><span>正则测试</span></button>
+      <button class="tool-tab" data-tab="diff"><span>±</span><span>文本对比 & 统计</span></button>
+      <button class="tool-tab" data-tab="jwt"><span>🔑</span><span>JWT 解码</span></button>
+      <button class="tool-tab" data-tab="color"><span>🎨</span><span>颜色转换</span></button>
+    </aside>
+
+    <main>
+      <!-- 1. JSON -->
+      <section class="panel active" id="panel-json">
+        <div class="panel-head">
+          <div>
+            <h2>JSON 格式化与校验</h2>
+            <p>美化缩进、压缩、字符串转义与语法校验，所有数据仅在浏览器本地处理。</p>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" onclick="jsonFormat(2)">格式化 (2空格)</button>
+            <button class="btn" onclick="jsonFormat(4)">4空格</button>
+            <button class="btn" onclick="jsonMinify()">压缩</button>
+            <button class="btn" onclick="jsonEscape()">转义</button>
+            <button class="btn" onclick="jsonUnescape()">去转义</button>
+            <button class="btn" onclick="copyText(document.getElementById('json-out').value)">复制结果</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div class="field-label"><span>输入 JSON</span><button class="btn" style="padding:2px 8px;font-size:0.75rem" onclick="fillJsonSample()">填入示例</button></div>
+            <textarea id="json-in" placeholder='{"author":"af","cluster":"k8s","namespaces":["home","tool","game"]}'></textarea>
+          </div>
+          <div>
+            <div class="field-label"><span>输出结果</span><span id="json-size">0 B</span></div>
+            <textarea id="json-out" readonly placeholder="格式化结果将显示在这里..."></textarea>
+          </div>
+        </div>
+        <div class="status-bar" id="json-status">等待输入 JSON 内容</div>
+      </section>
+
+      <!-- 2. Base64 / URL / Unicode -->
+      <section class="panel" id="panel-codec">
+        <div class="panel-head">
+          <div>
+            <h2>Base64 / URL / Unicode 编解码</h2>
+            <p>原生支持完整 UTF-8 中文文本，不会出现乱码。</p>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" onclick="codecRun('b64enc')">Base64 编码</button>
+            <button class="btn" onclick="codecRun('b64dec')">Base64 解码</button>
+            <button class="btn" onclick="codecRun('urlenc')">URL 编码</button>
+            <button class="btn" onclick="codecRun('urldec')">URL 解码</button>
+            <button class="btn" onclick="codecRun('unienc')">转 Unicode</button>
+            <button class="btn" onclick="codecRun('unidec')">Unicode 还原</button>
+            <button class="btn" onclick="copyText(document.getElementById('codec-out').value)">复制结果</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div class="field-label"><span>原文 / 待解码文本</span></div>
+            <textarea id="codec-in" placeholder="输入任意文本、URL 或 Base64 字符串..."></textarea>
+          </div>
+          <div>
+            <div class="field-label"><span>转换结果</span></div>
+            <textarea id="codec-out" readonly placeholder="转换结果..."></textarea>
+          </div>
+        </div>
+        <div class="status-bar" id="codec-status">就绪</div>
+      </section>
+
+      <!-- 3. Timestamp -->
+      <section class="panel" id="panel-timestamp">
+        <div class="panel-head">
+          <div>
+            <h2>Unix 时间戳转换</h2>
+            <p>自动识别秒（10 位）与毫秒（13 位），支持本地时区与 UTC 互转。</p>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" onclick="tsUseNow()">使用当前时间</button>
+          </div>
+        </div>
+        <div class="kv-grid" style="margin-top:0;margin-bottom:18px;">
+          <div class="kv-card"><div class="k">当前 Unix 秒 (10位)</div><div class="v mono" id="live-sec" style="cursor:pointer" onclick="copyText(this.textContent)">-</div></div>
+          <div class="kv-card"><div class="k">当前 Unix 毫秒 (13位)</div><div class="v mono" id="live-ms" style="cursor:pointer" onclick="copyText(this.textContent)">-</div></div>
+          <div class="kv-card"><div class="k">当前本地时间</div><div class="v mono" id="live-local">-</div></div>
+        </div>
+        <div class="grid-2">
+          <div class="kv-card">
+            <div class="field-label"><span>时间戳 → 日期时间</span></div>
+            <div style="display:flex;gap:8px;margin-bottom:10px;">
+              <input class="text-input mono" id="ts-input" placeholder="例如 1766473200 或 1766473200000" />
+              <button class="btn primary" onclick="convertTsToDate()">转换</button>
+            </div>
+            <div class="code-box" id="ts-to-date-out" style="min-height:92px;">等待输入时间戳...</div>
+          </div>
+          <div class="kv-card">
+            <div class="field-label"><span>日期时间 → 时间戳</span></div>
+            <div style="display:flex;gap:8px;margin-bottom:10px;">
+              <input class="text-input mono" id="date-input" placeholder="2026-12-23 15:00:00" />
+              <button class="btn primary" onclick="convertDateToTs()">转换</button>
+            </div>
+            <div class="code-box" id="date-to-ts-out" style="min-height:92px;">等待输入日期时间...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. UUID / Password / SHA-256 -->
+      <section class="panel" id="panel-gen">
+        <div class="panel-head">
+          <div>
+            <h2>UUID / 随机密码 & SHA-256 哈希</h2>
+            <p>使用加密安全随机数生成 UUID v4 与强密码，并内置纯 JS SHA-256（HTTP/HTTPS 均可用）。</p>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:18px;">
+          <div class="kv-card">
+            <div class="field-label"><span>批量生成 UUID v4</span></div>
+            <div class="btn-row" style="margin-bottom:10px;">
+              <input class="text-input" id="uuid-count" type="number" min="1" max="50" value="5" style="width:82px" />
+              <button class="btn primary" onclick="genUUIDs()">生成</button>
+              <button class="btn" onclick="copyText(document.getElementById('uuid-out').textContent)">复制</button>
+            </div>
+            <div class="code-box" id="uuid-out"></div>
+          </div>
+          <div class="kv-card">
+            <div class="field-label"><span>随机强密码生成</span></div>
+            <div class="btn-row" style="margin-bottom:10px;">
+              <input class="text-input" id="pwd-len" type="number" min="8" max="64" value="20" style="width:82px" />
+              <label style="font-size:0.82rem;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="pwd-sym" checked /> 含符号</label>
+              <button class="btn primary" onclick="genPasswords()">生成</button>
+              <button class="btn" onclick="copyText(document.getElementById('pwd-out').textContent)">复制</button>
+            </div>
+            <div class="code-box" id="pwd-out"></div>
+          </div>
+        </div>
+        <div class="kv-card">
+          <div class="field-label"><span>SHA-256 摘要实时计算</span><button class="btn" style="padding:2px 8px;font-size:0.75rem" onclick="copyText(document.getElementById('sha-out').textContent)">复制 Hash</button></div>
+          <input class="text-input mono" id="sha-in" placeholder="输入任意字符串自动计算 SHA-256..." oninput="updateSha256()" />
+          <div class="status-bar mono" id="sha-out" style="margin-top:10px;word-break:break-all;">e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</div>
+        </div>
+      </section>
+
+      <!-- 5. Regex -->
+      <section class="panel" id="panel-regex">
+        <div class="panel-head">
+          <div>
+            <h2>正则表达式实时测试</h2>
+            <p>即时高亮所有匹配项并展示捕获分组。</p>
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="setRegexPreset('email')">邮箱</button>
+            <button class="btn" onclick="setRegexPreset('ipv4')">IPv4</button>
+            <button class="btn" onclick="setRegexPreset('url')">URL</button>
+            <button class="btn" onclick="setRegexPreset('date')">日期</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-bottom:12px;">
+          <input class="text-input mono" id="re-pattern" placeholder="输入正则表达式，例如 (\d{4})-(\d{2})-(\d{2})" oninput="runRegex()" />
+          <input class="text-input mono" id="re-flags" value="gm" style="width:90px" placeholder="gim" oninput="runRegex()" />
+        </div>
+        <div class="grid-2">
+          <div>
+            <div class="field-label"><span>测试文本</span></div>
+            <textarea id="re-text" oninput="runRegex()" placeholder="在这里粘贴待匹配文本...">Server 10.10.0.13 deployed at 2026-12-23, contact af@example.com or visit http://47.108.56.177/tool</textarea>
+          </div>
+          <div>
+            <div class="field-label"><span>高亮预览</span><span id="re-count">0 处匹配</span></div>
+            <div class="code-box" id="re-preview" style="min-height:260px;"></div>
+          </div>
+        </div>
+        <div class="status-bar" id="re-status">输入表达式开始测试</div>
+      </section>
+
+      <!-- 6. Diff & Stats -->
+      <section class="panel" id="panel-diff">
+        <div class="panel-head">
+          <div>
+            <h2>文本逐行对比 (Diff) & 字数统计</h2>
+            <p>快速比对配置、YAML 或代码片段差异，并统计字符、行数与 UTF-8 字节数。</p>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" onclick="runDiff()">立即对比</button>
+            <button class="btn" onclick="swapDiff()">交换左右</button>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div>
+            <div class="field-label"><span>原文本 (A)</span><span id="stat-a">0 字 · 0 行 · 0 B</span></div>
+            <textarea id="diff-a" style="min-height:170px;" oninput="updateTextStats()" placeholder="原始文本..."></textarea>
+          </div>
+          <div>
+            <div class="field-label"><span>新文本 (B)</span><span id="stat-b">0 字 · 0 行 · 0 B</span></div>
+            <textarea id="diff-b" style="min-height:170px;" oninput="updateTextStats()" placeholder="修改后文本..."></textarea>
+          </div>
+        </div>
+        <div class="field-label"><span>逐行对比结果</span><span id="diff-summary"></span></div>
+        <div class="code-box" id="diff-out" style="min-height:140px;">点击「立即对比」查看差异...</div>
+      </section>
+
+      <!-- 7. JWT -->
+      <section class="panel" id="panel-jwt">
+        <div class="panel-head">
+          <div>
+            <h2>JWT Token 解码器</h2>
+            <p>仅在本地解析 Header 与 Payload，不会上传你的任何凭据。</p>
+          </div>
+          <div class="btn-row">
+            <button class="btn" onclick="fillJwtSample()">填入示例 JWT</button>
+          </div>
+        </div>
+        <div style="margin-bottom:14px;">
+          <div class="field-label"><span>粘贴 JWT (header.payload.signature)</span></div>
+          <textarea id="jwt-in" style="min-height:90px;" oninput="decodeJWT()" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."></textarea>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div class="field-label"><span>Header</span></div>
+            <div class="code-box" id="jwt-header" style="min-height:160px;"></div>
+          </div>
+          <div>
+            <div class="field-label"><span>Payload</span></div>
+            <div class="code-box" id="jwt-payload" style="min-height:160px;"></div>
+          </div>
+        </div>
+        <div class="status-bar" id="jwt-status">等待粘贴 JWT 字符串</div>
+      </section>
+
+      <!-- 8. Color -->
+      <section class="panel" id="panel-color">
+        <div class="panel-head">
+          <div>
+            <h2>颜色格式转换器</h2>
+            <p>HEX / RGB / HSL 双向实时转换，一键复制 CSS 值。</p>
+          </div>
+        </div>
+        <div class="color-preview" id="color-preview" style="background:#38bdf8;color:#06131f;">
+          <span id="color-preview-hex">#38BDF8</span>
+          <input type="color" id="color-picker" value="#38bdf8" oninput="setColorFromHex(this.value)" style="width:46px;height:34px;border:none;background:transparent;cursor:pointer;" />
+        </div>
+        <div class="kv-grid">
+          <div class="kv-card">
+            <div class="field-label"><span>HEX</span><button class="btn" style="padding:2px 8px;font-size:0.75rem" onclick="copyText(document.getElementById('col-hex').value)">复制</button></div>
+            <input class="text-input mono" id="col-hex" value="#38bdf8" oninput="setColorFromHex(this.value)" />
+          </div>
+          <div class="kv-card">
+            <div class="field-label"><span>RGB</span><button class="btn" style="padding:2px 8px;font-size:0.75rem" onclick="copyText(document.getElementById('col-rgb').value)">复制</button></div>
+            <input class="text-input mono" id="col-rgb" value="rgb(56, 189, 248)" oninput="setColorFromRgb(this.value)" />
+          </div>
+          <div class="kv-card">
+            <div class="field-label"><span>HSL</span><button class="btn" style="padding:2px 8px;font-size:0.75rem" onclick="copyText(document.getElementById('col-hsl').value)">复制</button></div>
+            <input class="text-input mono" id="col-hsl" value="hsl(198, 93%, 60%)" readonly />
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    af 常用工具箱 · Stateless Go Web Service (NS: tool) · 所有计算均在本地浏览器完成
+  </footer>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ---------- Theme ----------
+    (function(){
+      var btn = document.getElementById("theme-toggle");
+      function cur() { return document.documentElement.getAttribute("data-theme") || "dark"; }
+      function sync() { btn.textContent = cur() === "light" ? "🌙 暗色" : "☀️ 浅色"; }
+      sync();
+      btn.addEventListener("click", function(){
+        var next = cur() === "light" ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", next);
+        localStorage.setItem("af-theme", next);
+        sync();
+      });
+    })();
+
+    // ---------- Toast & Copy ----------
+    var toastTimer = null;
+    function showToast(msg) {
+      var el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2000);
+    }
+    function copyText(text) {
+      if (!text) { showToast("没有可复制的内容"); return; }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(function(){ showToast("已复制到剪贴板"); });
+        return;
+      }
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast("已复制到剪贴板");
+    }
+
+    // ---------- Tabs ----------
+    document.querySelectorAll(".tool-tab").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        var tab = btn.dataset.tab;
+        document.querySelectorAll(".tool-tab").forEach(function(b){ b.classList.remove("active"); });
+        document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
+        btn.classList.add("active");
+        document.getElementById("panel-" + tab).classList.add("active");
+        history.replaceState(null, "", "#" + tab);
+      });
+    });
+    if (location.hash) {
+      var initTab = document.querySelector('.tool-tab[data-tab="' + location.hash.slice(1) + '"]');
+      if (initTab) initTab.click();
+    }
+
+    // ---------- 1. JSON ----------
+    function setStatus(id, cls, msg) {
+      var el = document.getElementById(id);
+      el.className = "status-bar " + (cls || "");
+      el.textContent = msg;
+    }
+    function fillJsonSample() {
+      document.getElementById("json-in").value = '{"author":"af","platform":"k8s","namespaces":["home","tool","game"],"replicas":2,"gitops":{"engine":"Argo CD","autoSync":true}}';
+      jsonFormat(2);
+    }
+    function updateJsonSize(s) {
+      var bytes = new TextEncoder().encode(s || "").length;
+      document.getElementById("json-size").textContent = bytes + " B";
+    }
+    function jsonFormat(spaces) {
+      var raw = document.getElementById("json-in").value.trim();
+      if (!raw) { setStatus("json-status", "", "请输入 JSON"); return; }
+      try {
+        var obj = JSON.parse(raw);
+        var formatted = JSON.stringify(obj, null, spaces);
+        document.getElementById("json-out").value = formatted;
+        updateJsonSize(formatted);
+        setStatus("json-status", "ok", "✓ JSON 语法有效，已格式化（" + spaces + " 空格缩进）");
+      } catch (e) {
+        setStatus("json-status", "err", "✕ 解析失败：" + e.message);
+      }
+    }
+    function jsonMinify() {
+      var raw = document.getElementById("json-in").value.trim();
+      if (!raw) return;
+      try {
+        var minified = JSON.stringify(JSON.parse(raw));
+        document.getElementById("json-out").value = minified;
+        updateJsonSize(minified);
+        setStatus("json-status", "ok", "✓ 已压缩为单行 JSON");
+      } catch (e) {
+        setStatus("json-status", "err", "✕ 解析失败：" + e.message);
+      }
+    }
+    function jsonEscape() {
+      var raw = document.getElementById("json-in").value;
+      var out = JSON.stringify(raw);
+      document.getElementById("json-out").value = out;
+      updateJsonSize(out);
+      setStatus("json-status", "ok", "✓ 已转为转义 JSON 字符串");
+    }
+    function jsonUnescape() {
+      var raw = document.getElementById("json-in").value.trim();
+      try {
+        var out = JSON.parse(raw);
+        if (typeof out !== "string") out = JSON.stringify(out, null, 2);
+        document.getElementById("json-out").value = out;
+        updateJsonSize(out);
+        setStatus("json-status", "ok", "✓ 已去转义");
+      } catch (e) {
+        setStatus("json-status", "err", "✕ 去转义失败：" + e.message);
+      }
+    }
+
+    // ---------- 2. Codec ----------
+    function utf8ToBase64(str) {
+      var bytes = new TextEncoder().encode(str);
+      var bin = "";
+      bytes.forEach(function(b){ bin += String.fromCharCode(b); });
+      return btoa(bin);
+    }
+    function base64ToUtf8(b64) {
+      var bin = atob(b64.replace(/\s+/g, ""));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+    function codecRun(mode) {
+      var src = document.getElementById("codec-in").value;
+      try {
+        var res = "";
+        if (mode === "b64enc") res = utf8ToBase64(src);
+        else if (mode === "b64dec") res = base64ToUtf8(src);
+        else if (mode === "urlenc") res = encodeURIComponent(src);
+        else if (mode === "urldec") res = decodeURIComponent(src);
+        else if (mode === "unienc") res = Array.from(src).map(function(ch){
+          var cp = ch.codePointAt(0);
+          return cp > 127 ? "\\u" + cp.toString(16).padStart(4, "0") : ch;
+        }).join("");
+        else if (mode === "unidec") res = src.replace(/\\u([0-9a-fA-F]{4})/g, function(_, g){ return String.fromCharCode(parseInt(g, 16)); });
+        document.getElementById("codec-out").value = res;
+        setStatus("codec-status", "ok", "✓ 转换完成");
+      } catch (e) {
+        setStatus("codec-status", "err", "✕ 转换失败：" + e.message);
+      }
+    }
+
+    // ---------- 3. Timestamp ----------
+    function pad2(n) { return String(n).padStart(2, "0"); }
+    function fmtLocal(d) {
+      return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " +
+        pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+    }
+    function tickClock() {
+      var now = new Date();
+      document.getElementById("live-sec").textContent = Math.floor(now.getTime() / 1000);
+      document.getElementById("live-ms").textContent = now.getTime();
+      document.getElementById("live-local").textContent = fmtLocal(now);
+    }
+    tickClock();
+    setInterval(tickClock, 1000);
+    function tsUseNow() {
+      var now = new Date();
+      document.getElementById("ts-input").value = Math.floor(now.getTime() / 1000);
+      document.getElementById("date-input").value = fmtLocal(now);
+      convertTsToDate();
+      convertDateToTs();
+    }
+    function convertTsToDate() {
+      var raw = document.getElementById("ts-input").value.trim();
+      if (!/^-?\d+$/.test(raw)) { document.getElementById("ts-to-date-out").textContent = "请输入有效数字时间戳"; return; }
+      var num = Number(raw);
+      var ms = raw.length >= 12 ? num : num * 1000;
+      var d = new Date(ms);
+      document.getElementById("ts-to-date-out").textContent =
+        "本地时间: " + fmtLocal(d) + "\nUTC 时间: " + d.toUTCString() + "\nISO 8601: " + d.toISOString();
+    }
+    function convertDateToTs() {
+      var raw = document.getElementById("date-input").value.trim();
+      var d = new Date(raw.replace(/-/g, "/"));
+      if (isNaN(d.getTime())) d = new Date(raw);
+      if (isNaN(d.getTime())) { document.getElementById("date-to-ts-out").textContent = "无法解析日期格式"; return; }
+      document.getElementById("date-to-ts-out").textContent =
+        "Unix 秒 (10位): " + Math.floor(d.getTime() / 1000) + "\nUnix 毫秒 (13位): " + d.getTime() + "\nISO 8601: " + d.toISOString();
+    }
+
+    // ---------- 4. UUID / Password / Pure-JS SHA-256 ----------
+    function randomBytes(n) {
+      var arr = new Uint8Array(n);
+      crypto.getRandomValues(arr);
+      return arr;
+    }
+    function genUUIDv4() {
+      var b = randomBytes(16);
+      b[6] = (b[6] & 0x0f) | 0x40;
+      b[8] = (b[8] & 0x3f) | 0x80;
+      var hex = Array.from(b, function(x){ return x.toString(16).padStart(2, "0"); }).join("");
+      return hex.slice(0,8) + "-" + hex.slice(8,12) + "-" + hex.slice(12,16) + "-" + hex.slice(16,20) + "-" + hex.slice(20);
+    }
+    function genUUIDs() {
+      var count = Math.min(50, Math.max(1, Number(document.getElementById("uuid-count").value) || 5));
+      var list = [];
+      for (var i = 0; i < count; i++) list.push(genUUIDv4());
+      document.getElementById("uuid-out").textContent = list.join("\n");
+    }
+    function genPasswords() {
+      var len = Math.min(64, Math.max(8, Number(document.getElementById("pwd-len").value) || 20));
+      var chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+      if (document.getElementById("pwd-sym").checked) chars += "!@#$%^&*_-+=";
+      var list = [];
+      for (var k = 0; k < 5; k++) {
+        var r = randomBytes(len);
+        var s = "";
+        for (var i = 0; i < len; i++) s += chars[r[i] % chars.length];
+        list.push(s);
+      }
+      document.getElementById("pwd-out").textContent = list.join("\n");
+    }
+    // 紧凑纯 JS SHA-256（兼容非 HTTPS HTTP 环境）
+    function sha256Hex(str) {
+      var msg = new TextEncoder().encode(str);
+      var K = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+      ];
+      var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+      var bitLen = msg.length * 8;
+      var paddedLen = ((msg.length + 9 + 63) >> 6) << 6;
+      var buf = new Uint8Array(paddedLen);
+      buf.set(msg);
+      buf[msg.length] = 0x80;
+      var dv = new DataView(buf.buffer);
+      dv.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+      dv.setUint32(paddedLen - 4, bitLen >>> 0, false);
+      var W = new Uint32Array(64);
+      function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+      for (var off = 0; off < paddedLen; off += 64) {
+        for (var i = 0; i < 16; i++) W[i] = dv.getUint32(off + i * 4, false);
+        for (var i = 16; i < 64; i++) {
+          var s0 = rotr(W[i-15], 7) ^ rotr(W[i-15], 18) ^ (W[i-15] >>> 3);
+          var s1 = rotr(W[i-2], 17) ^ rotr(W[i-2], 19) ^ (W[i-2] >>> 10);
+          W[i] = (W[i-16] + s0 + W[i-7] + s1) >>> 0;
+        }
+        var a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
+        for (var i = 0; i < 64; i++) {
+          var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+          var ch = (e & f) ^ ((~e) & g);
+          var t1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+          var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+          var maj = (a & b) ^ (a & c) ^ (b & c);
+          var t2 = (S0 + maj) >>> 0;
+          h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+        }
+        H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+        H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+      }
+      return H.map(function(x){ return x.toString(16).padStart(8, "0"); }).join("");
+    }
+    function updateSha256() {
+      document.getElementById("sha-out").textContent = sha256Hex(document.getElementById("sha-in").value);
+    }
+    genUUIDs();
+    genPasswords();
+
+    // ---------- 5. Regex ----------
+    function escHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+    function setRegexPreset(kind) {
+      var map = {
+        email: "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}",
+        ipv4: "\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b",
+        url: "https?://[^\\s]+",
+        date: "(\\d{4})-(\\d{2})-(\\d{2})"
+      };
+      document.getElementById("re-pattern").value = map[kind] || "";
+      runRegex();
+    }
+    function runRegex() {
+      var pat = document.getElementById("re-pattern").value;
+      var flags = document.getElementById("re-flags").value;
+      var text = document.getElementById("re-text").value;
+      if (!pat) {
+        document.getElementById("re-preview").textContent = text;
+        document.getElementById("re-count").textContent = "0 处匹配";
+        setStatus("re-status", "", "输入表达式开始测试");
+        return;
+      }
+      try {
+        var re = new RegExp(pat, flags.includes("g") ? flags : flags + "g");
+        var matches = [];
+        var out = "";
+        var last = 0;
+        var m;
+        while ((m = re.exec(text)) !== null) {
+          out += escHtml(text.slice(last, m.index)) + '<mark class="hl">' + escHtml(m[0]) + "</mark>";
+          last = m.index + m[0].length;
+          matches.push(m[0]);
+          if (m[0].length === 0) re.lastIndex++;
+          if (matches.length > 500) break;
+        }
+        out += escHtml(text.slice(last));
+        document.getElementById("re-preview").innerHTML = out;
+        document.getElementById("re-count").textContent = matches.length + " 处匹配";
+        setStatus("re-status", matches.length ? "ok" : "", matches.length ? ("✓ 命中 " + matches.length + " 处：" + matches.slice(0, 6).join(" | ")) : "未命中匹配项");
+      } catch (e) {
+        setStatus("re-status", "err", "✕ 正则语法错误：" + e.message);
+      }
+    }
+    setRegexPreset("ipv4");
+
+    // ---------- 6. Diff & Stats ----------
+    function textStatStr(s) {
+      var chars = Array.from(s).length;
+      var lines = s === "" ? 0 : s.split(/\r?\n/).length;
+      var bytes = new TextEncoder().encode(s).length;
+      return chars + " 字 · " + lines + " 行 · " + bytes + " B";
+    }
+    function updateTextStats() {
+      document.getElementById("stat-a").textContent = textStatStr(document.getElementById("diff-a").value);
+      document.getElementById("stat-b").textContent = textStatStr(document.getElementById("diff-b").value);
+    }
+    function swapDiff() {
+      var a = document.getElementById("diff-a");
+      var b = document.getElementById("diff-b");
+      var tmp = a.value; a.value = b.value; b.value = tmp;
+      updateTextStats();
+      runDiff();
+    }
+    function runDiff() {
+      var a = document.getElementById("diff-a").value.split(/\r?\n/);
+      var b = document.getElementById("diff-b").value.split(/\r?\n/);
+      var n = a.length, m = b.length;
+      var dp = Array.from({ length: n + 1 }, function(){ return new Uint16Array(m + 1); });
+      for (var i = n - 1; i >= 0; i--) {
+        for (var j = m - 1; j >= 0; j--) {
+          dp[i][j] = a[i] === b[j] ? dp[i+1][j+1] + 1 : Math.max(dp[i+1][j], dp[i][j+1]);
+        }
+      }
+      var html = "", add = 0, del = 0, i = 0, j = 0;
+      while (i < n && j < m) {
+        if (a[i] === b[j]) { html += '<div class="diff-line diff-same">  ' + escHtml(a[i]) + "</div>"; i++; j++; }
+        else if (dp[i+1][j] >= dp[i][j+1]) { html += '<div class="diff-line diff-del">- ' + escHtml(a[i]) + "</div>"; i++; del++; }
+        else { html += '<div class="diff-line diff-add">+ ' + escHtml(b[j]) + "</div>"; j++; add++; }
+      }
+      while (i < n) { html += '<div class="diff-line diff-del">- ' + escHtml(a[i++]) + "</div>"; del++; }
+      while (j < m) { html += '<div class="diff-line diff-add">+ ' + escHtml(b[j++]) + "</div>"; add++; }
+      document.getElementById("diff-out").innerHTML = html || "两段文本完全一致";
+      document.getElementById("diff-summary").textContent = "+" + add + " 新增 / -" + del + " 删除";
+    }
+
+    // ---------- 7. JWT ----------
+    function b64UrlDecode(seg) {
+      var s = seg.replace(/-/g, "+").replace(/_/g, "/");
+      while (s.length % 4) s += "=";
+      return base64ToUtf8(s);
+    }
+    function fillJwtSample() {
+      var header = utf8ToBase64('{"alg":"HS256","typ":"JWT"}').replace(/=+$/,"").replace(/\+/g,"-").replace(/\//g,"_");
+      var exp = Math.floor(Date.now()/1000) + 3600;
+      var payload = utf8ToBase64(JSON.stringify({ sub: "af", role: "admin", ns: ["home","tool","game"], iat: Math.floor(Date.now()/1000), exp: exp })).replace(/=+$/,"").replace(/\+/g,"-").replace(/\//g,"_");
+      document.getElementById("jwt-in").value = header + "." + payload + ".demo_signature_placeholder";
+      decodeJWT();
+    }
+    function decodeJWT() {
+      var raw = document.getElementById("jwt-in").value.trim();
+      if (!raw) {
+        document.getElementById("jwt-header").textContent = "";
+        document.getElementById("jwt-payload").textContent = "";
+        setStatus("jwt-status", "", "等待粘贴 JWT 字符串");
+        return;
+      }
+      var parts = raw.split(".");
+      if (parts.length < 2) { setStatus("jwt-status", "err", "✕ 无效 JWT：至少需要 header.payload 两段"); return; }
+      try {
+        var hObj = JSON.parse(b64UrlDecode(parts[0]));
+        var pObj = JSON.parse(b64UrlDecode(parts[1]));
+        document.getElementById("jwt-header").textContent = JSON.stringify(hObj, null, 2);
+        document.getElementById("jwt-payload").textContent = JSON.stringify(pObj, null, 2);
+        if (typeof pObj.exp === "number") {
+          var left = pObj.exp - Math.floor(Date.now() / 1000);
+          var expStr = fmtLocal(new Date(pObj.exp * 1000));
+          if (left > 0) setStatus("jwt-status", "ok", "✓ 解码成功 · 有效期内，过期时间：" + expStr + "（剩余 " + Math.floor(left/60) + " 分钟）");
+          else setStatus("jwt-status", "err", "⚠ 解码成功 · 已于 " + expStr + " 过期");
+        } else {
+          setStatus("jwt-status", "ok", "✓ 解码成功（未包含 exp 过期字段）");
+        }
+      } catch (e) {
+        setStatus("jwt-status", "err", "✕ 解码失败：" + e.message);
+      }
+    }
+
+    // ---------- 8. Color ----------
+    function rgbToHsl(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      var max = Math.max(r, g, b), min = Math.min(r, g, b), h = 0, s = 0, l = (max + min) / 2;
+      if (max !== min) {
+        var d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h /= 6;
+      }
+      return [Math.round(h * 360), Math.round(s * 100), Math.round(l * 100)];
+    }
+    function applyRgb(r, g, b) {
+      var hex = "#" + [r, g, b].map(function(v){ return Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0"); }).join("");
+      var hsl = rgbToHsl(r, g, b);
+      document.getElementById("col-hex").value = hex;
+      document.getElementById("col-rgb").value = "rgb(" + r + ", " + g + ", " + b + ")";
+      document.getElementById("col-hsl").value = "hsl(" + hsl[0] + ", " + hsl[1] + "%, " + hsl[2] + "%)";
+      document.getElementById("color-picker").value = hex;
+      var prev = document.getElementById("color-preview");
+      prev.style.background = hex;
+      var lum = (0.299 * r + 0.587 * g + 0.114 * b);
+      prev.style.color = lum > 150 ? "#06131f" : "#f8fafc";
+      document.getElementById("color-preview-hex").textContent = hex.toUpperCase();
+    }
+    function setColorFromHex(val) {
+      var s = val.trim().replace(/^#/, "");
+      if (s.length === 3) s = s.split("").map(function(c){ return c + c; }).join("");
+      if (!/^[0-9a-fA-F]{6}$/.test(s)) return;
+      applyRgb(parseInt(s.slice(0,2), 16), parseInt(s.slice(2,4), 16), parseInt(s.slice(4,6), 16));
+    }
+    function setColorFromRgb(val) {
+      var m = val.match(/(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/);
+      if (!m) return;
+      applyRgb(Number(m[1]), Number(m[2]), Number(m[3]));
+    }
+  </script>
+</body>
+</html>
