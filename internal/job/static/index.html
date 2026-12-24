@@ -275,7 +275,6 @@
 
       <div class="stats-grid">
         <div class="stat-card"><div class="k">岗位库总数</div><div class="v" id="st-total">0</div><div class="sub" id="st-backend">存储：-</div></div>
-        <div class="stat-card"><div class="k">待审批候选岗</div><div class="v" id="st-pending">0</div><div class="sub" id="st-llm">AI 引擎：-</div></div>
         <div class="stat-card"><div class="k">待投递队列</div><div class="v" id="st-queued">0</div><div class="sub">由本机扩展低频执行</div></div>
         <div class="stat-card"><div class="k">今日投递配额</div><div class="v" id="st-today">0 / 30</div><div class="sub" id="st-applied-total">累计已投：0</div></div>
         <div class="stat-card"><div class="k">已沟通 / 已读 / 已交换 / 约面</div><div class="v" id="st-funnel" style="font-size:1.3rem;">0 / 0 / 0 / 0</div><div class="sub" id="st-chats">未读 0 · 需人工 0</div></div>
@@ -517,14 +516,12 @@
     async function loadStats() {
       var st = await api("/job/api/stats");
       document.getElementById("st-total").textContent = st.total_jobs;
-      document.getElementById("st-pending").textContent = st.pending_review;
       document.getElementById("st-queued").textContent = st.queued_tasks;
       document.getElementById("st-today").textContent = st.applied_today + " / " + st.daily_limit;
       document.getElementById("st-applied-total").textContent = "累计已投：" + st.applied_total;
       document.getElementById("st-funnel").textContent = (st.communicated_count || 0) + " / " + (st.read_count || 0) + " / " + (st.exchanged_count || 0) + " / " + (st.interview_count || 0);
       document.getElementById("st-chats").textContent = "未读 " + st.unread_chats + " · 需人工 " + st.need_human_chats;
-      document.getElementById("st-backend").textContent = "存储：" + st.storage_backend;
-      document.getElementById("st-llm").textContent = "AI 引擎：" + (st.llm_enabled ? "外部 LLM 已启用" : "本地关键词评分");
+      document.getElementById("st-backend").textContent = "存储：" + st.storage_backend + (st.llm_enabled ? " · LLM 已启用" : "");
       var banner = document.getElementById("circuit-banner");
       if (st.circuit && st.circuit.open) {
         banner.classList.remove("hidden");

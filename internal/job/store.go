@@ -404,20 +404,45 @@ func (m *MemoryStore) ListTasks(_ context.Context, limit int) ([]ApplyTask, erro
 	return out, nil
 }
 
+func isTodayChatTime(s string, now time.Time) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	// BOSS 今日消息常见格式："13:12"（纯 HH:MM）、"12-24 13:12"、"2026-12-24 ..."、"今天 ..."
+	if len(s) == 5 && s[2] == ':' && s[0] >= '0' && s[0] <= '2' {
+		return true
+	}
+	t := now.In(chinaTZ)
+	mmdd := t.Format("01-02")
+	ymd := t.Format("2006-01-02")
+	return strings.HasPrefix(s, mmdd) || strings.HasPrefix(s, ymd) || strings.HasPrefix(s, "今天") || strings.Contains(s, "刚刚")
+}
+
 func (m *MemoryStore) CountAppliedToday(_ context.Context) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	y, mo, d := time.Now().Date()
-	cnt := 0
+	now := time.Now().In(chinaTZ)
+	y, mo, d := now.Date()
+	autoToday := 0
 	for _, t := range m.tasks {
 		if t.Status == TaskSuccess && t.ExecutedAt != nil {
-			ty, tm, td := t.ExecutedAt.Date()
+			ty, tm, td := t.ExecutedAt.In(chinaTZ).Date()
 			if ty == y && tm == mo && td == d {
-				cnt++
+				autoToday++
 			}
 		}
 	}
-	return cnt, nil
+	chatToday := 0
+	for _, c := range m.chats {
+		if isTodayChatTime(c.LastTimeText, now) {
+			chatToday++
+		}
+	}
+	if chatToday > autoToday {
+		return chatToday, nil
+	}
+	return autoToday, nil
 }
 
 func (m *MemoryStore) GetCircuit(_ context.Context) (CircuitState, error) {
@@ -451,6 +476,9 @@ func (m *MemoryStore) GetStats(ctx context.Context) (DashboardStats, error) {
 		case StatusApplied, StatusReplied, StatusInterview:
 			st.AppliedTotal++
 		}
+	}
+	if len(m.chats) > st.AppliedTotal {
+		st.AppliedTotal = len(m.chats)
 	}
 	for _, t := range m.tasks {
 		if t.Status == TaskQueued || t.Status == TaskRunning {
@@ -1082,10 +1110,31 @@ func (s *MySQLStore) ListTasks(ctx context.Context, limit int) ([]ApplyTask, err
 }
 
 func (s *MySQLStore) CountAppliedToday(ctx context.Context) (int, error) {
-	var cnt int
+	var autoToday int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM apply_tasks WHERE status = 'success' AND DATE(executed_at) = CURDATE()`).Scan(&cnt)
-	return cnt, err
+		`SELECT COUNT(*) FROM apply_tasks WHERE status = 'success' AND DATE(CONVERT_TZ(executed_at,'+00:00','+08:00')) = DATE(CONVERT_TZ(NOW(),'+00:00','+08:00'))`).Scan(&autoToday)
+	if err != nil {
+		// 兼容未加载 MySQL 时区表的环境
+		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM apply_tasks WHERE status = 'success' AND DATE(executed_at) = CURDATE()`).Scan(&autoToday)
+	}
+
+	now := time.Now().In(chinaTZ)
+	mmddLike := now.Format("01-02") + "%"
+	ymdLike := now.Format("2006-01-02") + "%"
+	var chatToday int
+	_ = s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM chat_threads
+		 WHERE last_time_text LIKE ?
+		    OR last_time_text LIKE ?
+		    OR last_time_text LIKE '今天%'
+		    OR last_time_text LIKE '%刚刚%'
+		    OR last_time_text REGEXP '^[0-2][0-9]:[0-5][0-9]$'`,
+		mmddLike, ymdLike).Scan(&chatToday)
+
+	if chatToday > autoToday {
+		return chatToday, nil
+	}
+	return autoToday, nil
 }
 
 func (s *MySQLStore) GetCircuit(ctx context.Context) (CircuitState, error) {
@@ -1138,7 +1187,14 @@ func (s *MySQLStore) GetStats(ctx context.Context) (DashboardStats, error) {
 	}
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs`).Scan(&st.TotalJobs)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status IN ('new','pending_review')`).Scan(&st.PendingReview)
-	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status IN ('applied','replied','interview')`).Scan(&st.AppliedTotal)
+	var jobsApplied, totalChats int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status IN ('applied','replied','interview')`).Scan(&jobsApplied)
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads`).Scan(&totalChats)
+	if totalChats > jobsApplied {
+		st.AppliedTotal = totalChats
+	} else {
+		st.AppliedTotal = jobsApplied
+	}
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM apply_tasks WHERE status IN ('queued','running')`).Scan(&st.QueuedTasks)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE stage = 'communicated'`).Scan(&st.CommunicatedCnt)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE stage = 'read'`).Scan(&st.ReadCnt)

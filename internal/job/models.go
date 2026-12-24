@@ -35,13 +35,15 @@ func (f *FlexString) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+var chinaTZ = time.FixedZone("CST", 8*3600)
+
 func formatMaybeTimestamp(n int64) string {
-	// 13 位毫秒或 10 位秒时间戳转本地可读时间
+	// 13 位毫秒或 10 位秒时间戳转北京时间（兼容 FROM scratch 无 tzdata 镜像）
 	if n >= 1_000_000_000_000 {
-		return time.UnixMilli(n).Local().Format("01-02 15:04")
+		return time.UnixMilli(n).In(chinaTZ).Format("01-02 15:04")
 	}
 	if n >= 1_000_000_000 {
-		return time.Unix(n, 0).Local().Format("01-02 15:04")
+		return time.Unix(n, 0).In(chinaTZ).Format("01-02 15:04")
 	}
 	return strconv.FormatInt(n, 10)
 }
