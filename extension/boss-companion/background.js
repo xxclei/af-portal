@@ -474,6 +474,9 @@ async function runFollowupReadLoop({ targets, message }) {
 
         if (res && res.ok) {
           sent++;
+          if (target.id) {
+            await callBackend(`/job/api/chats/${target.id}/followup-sent`, "POST", { message }).catch(() => {});
+          }
         } else {
           skipped++;
           lastSkipReason = (res && res.reason) || "页面脚本未响应";

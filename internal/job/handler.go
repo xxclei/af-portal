@@ -89,6 +89,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /job/api/sync/chats", h.protected(h.handleSyncChats))
 	mux.HandleFunc("GET /job/api/chats", h.protected(h.handleListChats))
 	mux.HandleFunc("POST /job/api/chats/{id}/resolve", h.protected(h.handleResolveChat))
+	mux.HandleFunc("POST /job/api/chats/{id}/followup-sent", h.protected(h.handleMarkChatFollowupSent))
 
 	mux.HandleFunc("GET /job/api/tasks", h.protected(h.handleListTasks))
 	mux.HandleFunc("POST /job/api/tasks/claim", h.protected(h.handleClaimTask))
@@ -531,7 +532,7 @@ func (h *Handler) handleSyncChats(w http.ResponseWriter, r *http.Request) {
 		}
 		salText := strings.TrimSpace(DecodeBossFont(string(in.SalaryText)))
 		lastMsg := strings.TrimSpace(DecodeBossFont(string(in.LastMessage)))
-		if strings.HasPrefix(lastMsg, "[已读]") || strings.HasPrefix(lastMsg, "[送达]") || strings.HasPrefix(lastMsg, "您好，我是") || strings.HasPrefix(lastMsg, "你好，我是") {
+		if strings.HasPrefix(lastMsg, "[已读]") || strings.HasPrefix(lastMsg, "[送达]") || strings.HasPrefix(lastMsg, "您好，我是") || strings.HasPrefix(lastMsg, "你好，我是") || strings.HasPrefix(lastMsg, "您好！方便的话我可以") {
 			sender = "me"
 		}
 		company := strings.TrimSpace(DecodeBossFont(string(in.Company)))
@@ -656,6 +657,27 @@ func (h *Handler) handleResolveChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := h.store.ResolveChat(r.Context(), id, stage); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) handleMarkChatFollowupSent(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_id"})
+		return
+	}
+	var req struct {
+		Message string `json:"message"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&req)
+	if err := h.store.MarkChatFollowupSent(r.Context(), id, req.Message); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 			return

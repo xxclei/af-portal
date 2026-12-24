@@ -282,4 +282,16 @@ func TestResolveChatPersistsUntilNewHRMessage(t *testing.T) {
 	if !c.NeedHuman {
 		t.Fatalf("expected need_human=true after HR sends a new message")
 	}
+
+	// 5. Mark followup sent -> sets followup_sent_at and persists across same-message sync
+	fuReq := httptest.NewRequest(http.MethodPost, "/job/api/chats/1/followup-sent", bytes.NewBufferString(`{"message":"您好！方便的话我可以先发一份完整简历"}`))
+	fuReq.Header.Set("X-API-Token", "tok-123")
+	fuRec := httptest.NewRecorder()
+	mux.ServeHTTP(fuRec, fuReq)
+	if fuRec.Code != http.StatusOK {
+		t.Fatalf("mark followup sent failed: %d %s", fuRec.Code, fuRec.Body.String())
+	}
+	if getFirst().FollowupSentAt == nil {
+		t.Fatalf("expected followup_sent_at to be set")
+	}
 }

@@ -801,8 +801,8 @@
         var readLabel = c.stage === "interview" ? "已约面" : (c.stage === "exchanged" ? "已交换" : (isRead ? "已读" : "未读"));
         var readCls = isRead ? "high" : "mid";
         var hasReply = c.need_human || (c.last_sender === "hr" && c.unread_count > 0);
-        var needCls = hasReply ? "low" : "";
-        var needText = hasReply ? "需处理(有回复)" : "无需处理";
+        var needCls = hasReply ? "low" : (c.followup_sent_at ? "info" : "");
+        var needText = hasReply ? "需处理(有回复)" : (c.followup_sent_at ? "已追问" : "无需处理");
         var applyTime = c.last_time_text || "—";
         var readTime = c.read_time_text || (isRead ? (c.last_time_text || "已查看") : "—");
         var roleTitle = c.job_title || (c.hr_name ? (c.hr_name + " · 沟通") : "沟通中职位");
@@ -1050,7 +1050,7 @@
     }
 
     // ---------- Chrome 扩展探测与一键绑定 ----------
-    var EXPECTED_EXT_VERSION = "0.3.9";
+    var EXPECTED_EXT_VERSION = "0.3.10";
     var extDetected = false;
     var extVersion = "";
     var extBoundOrigin = "";
@@ -1180,9 +1180,12 @@
       try { localStorage.setItem("af-followup-msg", String(val || "")); } catch (_) {}
     }
     function getReadNoReplyTargets(list) {
+      var curFollowup = ((document.getElementById("followup-msg") || {}).value || "").trim();
       return (list || []).filter(function(c){
         if (c.stage !== "read" || c.need_human || (c.unread_count && c.unread_count > 0)) return false;
-        var msg = String(c.last_message || "");
+        if (c.followup_sent_at) return false;
+        var msg = String(c.last_message || "").trim();
+        if (curFollowup && msg && msg === curFollowup) return false;
         var looksLikeSelf = c.last_sender === "me" || c.last_sender === "unknown" || !msg || /^(\[已读\]|\[送达\]|您好，我是|你好，我是)/.test(msg);
         return looksLikeSelf;
       });

@@ -183,10 +183,11 @@ type ChatThread struct {
 	SuggestedReply   string    `json:"suggested_reply"`
 	NeedHuman        bool      `json:"need_human"`
 	ResolvedSig      string    `json:"-"` // 用户点击“已处理”时对应的消息指纹，除非对方发来新消息否则保持无需处理
-	LastTimeText     string    `json:"last_time_text"`
-	ReadTimeText     string    `json:"read_time_text"` // 首次检测到已读/被查看的时间（北京时间）
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	LastTimeText     string     `json:"last_time_text"`
+	ReadTimeText     string     `json:"read_time_text"` // 首次检测到已读/被查看的时间（北京时间）
+	FollowupSentAt   *time.Time `json:"followup_sent_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // ApplyTask 表示一条下发给本机 Chrome 扩展执行的受控投递任务。
