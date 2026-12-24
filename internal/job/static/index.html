@@ -505,8 +505,9 @@
             </select>
           </div>
           <div class="toolbar" style="margin-bottom:0;padding-top:8px;border-top:1px dashed var(--border);">
-            <input class="ipt" id="followup-msg" placeholder="自定义给「已读未回」HR 发送的追问消息..." style="flex:1;min-width:260px;" oninput="saveFollowupDraft(this.value)" />
-            <button class="btn primary" id="btn-followup-read" onclick="startFollowupRead()">💬 一键给已读未回发消息</button>
+            <input class="ipt" id="followup-msg" placeholder="自定义追问消息（可用于已读未回或对方未读）..." style="flex:1;min-width:240px;" oninput="saveFollowupDraft(this.value)" />
+            <button class="btn primary" id="btn-followup-read" onclick="startFollowupByStage('read','已读未回')">💬 一键给已读未回发消息</button>
+            <button class="btn" id="btn-followup-unread" onclick="startFollowupByStage('communicated','未读')">📨 一键给未读发消息</button>
             <button class="btn danger hidden" id="btn-followup-stop" onclick="stopFollowupRead()">停止发送</button>
           </div>
           <div id="followup-status" style="font-size:0.78rem;color:var(--muted);margin-top:6px;"></div>
@@ -1179,10 +1180,10 @@
     function saveFollowupDraft(val) {
       try { localStorage.setItem("af-followup-msg", String(val || "")); } catch (_) {}
     }
-    function getReadNoReplyTargets(list) {
+    function getFollowupTargets(list, targetStage) {
       var curFollowup = ((document.getElementById("followup-msg") || {}).value || "").trim();
       return (list || []).filter(function(c){
-        if (c.stage !== "read" || c.need_human || (c.unread_count && c.unread_count > 0)) return false;
+        if (c.stage !== targetStage || c.need_human || (c.unread_count && c.unread_count > 0)) return false;
         if (c.followup_sent_at) return false;
         var msg = String(c.last_message || "").trim();
         if (curFollowup && msg && msg === curFollowup) return false;
@@ -1191,12 +1192,18 @@
       });
     }
     function updateFollowupReadBtn() {
-      var btn = document.getElementById("btn-followup-read");
-      if (!btn) return;
-      var cnt = getReadNoReplyTargets(cachedChatsList).length;
-      btn.textContent = "💬 一键给已读未回发消息" + (cnt > 0 ? (" (" + cnt + ")") : "");
+      var btnRead = document.getElementById("btn-followup-read");
+      if (btnRead) {
+        var readCnt = getFollowupTargets(cachedChatsList, "read").length;
+        btnRead.textContent = "💬 一键给已读未回发消息" + (readCnt > 0 ? (" (" + readCnt + ")") : "");
+      }
+      var btnUnread = document.getElementById("btn-followup-unread");
+      if (btnUnread) {
+        var unreadCnt = getFollowupTargets(cachedChatsList, "communicated").length;
+        btnUnread.textContent = "📨 一键给未读发消息" + (unreadCnt > 0 ? (" (" + unreadCnt + ")") : "");
+      }
     }
-    async function startFollowupRead() {
+    async function startFollowupByStage(stage, stageLabel) {
       if (!extDetected) {
         showToast("请先在 Chrome 加载并绑定「af BOSS直聘求职伴侣」扩展");
         return;
@@ -1212,19 +1219,19 @@
         return;
       }
       saveFollowupDraft(msg);
-      // 实时拉取最新全部沟通，精准筛选「已读未回」目标
-      var data = await api("/job/api/chats?stage=read&unread=0");
-      var targets = getReadNoReplyTargets(data.chats || []);
+      // 实时拉取最新该阶段沟通，精准筛选尚未追问的目标
+      var data = await api("/job/api/chats?stage=" + encodeURIComponent(stage) + "&unread=0&limit=200");
+      var targets = getFollowupTargets(data.chats || [], stage);
       if (!targets.length) {
-        showToast("当前没有「已读未回」的沟通对象");
+        showToast("当前没有待追问的「" + stageLabel + "」沟通对象");
         return;
       }
       var previewNames = targets.slice(0, 6).map(function(t){ return (t.company || "未知") + "·" + (t.hr_name || "HR"); }).join("、");
       if (targets.length > 6) previewNames += " 等共 " + targets.length + " 位";
-      if (!confirm("将使用 2 网页并发（约 1.5~2.5 秒/条）向 " + targets.length + " 位「已读未回」HR 发送消息：\n\n目标：" + previewNames + "\n内容：「" + msg + "」\n\n确认开始发送？")) {
+      if (!confirm("将使用 2 网页并发（约 1.5~2.5 秒/条）向 " + targets.length + " 位「" + stageLabel + "」HR 发送消息：\n\n目标：" + previewNames + "\n内容：「" + msg + "」\n\n确认开始发送？")) {
         return;
       }
-      document.getElementById("followup-status").textContent = "已启动追问任务（共 " + targets.length + " 位），正在打开 BOSS 沟通页逐个发送...";
+      document.getElementById("followup-status").textContent = "已启动「" + stageLabel + "」追问任务（共 " + targets.length + " 位），正在打开 BOSS 沟通页并发发送...";
       document.getElementById("btn-followup-stop").classList.remove("hidden");
       window.postMessage({
         source: "af-job-portal",
