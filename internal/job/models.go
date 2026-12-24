@@ -92,6 +92,7 @@ const (
 type Profile struct {
 	ResumeMD         string    `json:"resume_md"`
 	SearchCity       string    `json:"search_city"`       // 目标搜索城市，如 "成都" / "杭州" / "北京" / "全国"
+	SearchJobType    string    `json:"search_job_type"`   // 搜索类型：all | intern | fulltime | campus
 	SearchPages      int       `json:"search_pages"`      // 兼容旧字段
 	SearchLimit      int       `json:"search_limit"`      // 单次搜索目标抓取岗位数量上限（10-500，默认 60）
 	TargetKeywords   string    `json:"target_keywords"`   // 逗号分隔，如 "Go,Kubernetes,后端,云原生"
@@ -112,6 +113,7 @@ func DefaultProfile() Profile {
 	return Profile{
 		ResumeMD:         "# af 个人简历\n\n- 方向：Go 后端 / 云原生 / Kubernetes / 分布式系统\n- 熟悉：Go、MySQL、Redis、gRPC、Docker、Kubernetes、Argo CD、Linux\n- 项目：云原生分布式联机游戏服务端、多 Namespace GitOps 个人平台\n",
 		SearchCity:       "成都",
+		SearchJobType:    "all",
 		SearchPages:      2,
 		SearchLimit:      60,
 		TargetKeywords:   "Go,Golang,Kubernetes,K8s,后端,云原生,分布式,微服务",

@@ -52,6 +52,7 @@
           type: "START_SEARCH_SYNC",
           cityName: msg.cityName,
           cityCode: msg.cityCode,
+          jobType: msg.jobType,
           keywords: msg.keywords,
           maxJobs: msg.maxJobs
         },

@@ -152,12 +152,14 @@ async function handleMessage(msg) {
       }
       let cityName = String(msg.cityName || "").trim();
       let cityCode = String(msg.cityCode || "").trim();
+      let jobType = String(msg.jobType || "").trim();
       let keywords = Array.isArray(msg.keywords) ? msg.keywords.map((s) => String(s).trim()).filter(Boolean) : [];
       let maxJobs = Math.min(500, Math.max(10, Number(msg.maxJobs) || 0));
 
-      if (keywords.length === 0 || maxJobs === 0) {
+      if (keywords.length === 0 || maxJobs === 0 || !jobType) {
         const pf = await callBackend("/job/api/profile");
         cityName = cityName || pf.search_city || "成都";
+        jobType = jobType || pf.search_job_type || "all";
         if (maxJobs === 0) maxJobs = Math.min(500, Math.max(10, Number(pf.search_limit) || 60));
         if (keywords.length === 0) {
           keywords = String(pf.target_keywords || "")
@@ -169,12 +171,14 @@ async function handleMessage(msg) {
       }
       if (!cityName) cityName = "成都";
       if (!cityCode) cityCode = BOSS_CITY_CODES[cityName] || "100010000";
+      if (!jobType) jobType = "all";
       if (keywords.length === 0) throw new Error("未配置岗位关键词，请先在看板填入关键词");
 
+      const typeLabel = { all: "不限", intern: "实习", fulltime: "全职", campus: "应届校招" }[jobType] || "不限";
       searchActive = true;
       searchTotalSynced = 0;
-      searchStatus = `已启动自动滚屏搜岗：${cityName} · ${keywords.join(" / ")}（目标上限 ${maxJobs} 岗）`;
-      runSearchSyncLoop({ cityName, cityCode, keywords, maxJobs });
+      searchStatus = `已启动自动滚屏搜岗：${cityName} · ${typeLabel} · ${keywords.join(" / ")}（目标上限 ${maxJobs} 岗）`;
+      runSearchSyncLoop({ cityName, cityCode, jobType, keywords, maxJobs });
       return { ok: true, active: searchActive, status: searchStatus, totalSynced: searchTotalSynced };
     }
     case "SEARCH_BATCH_UPLOAD": {
@@ -324,7 +328,20 @@ async function runAutoChatSync({ maxScrolls = 8, trigger = "自动同步" } = {}
   }
 }
 
-async function runSearchSyncLoop({ cityName, cityCode, keywords, maxJobs }) {
+function buildBossSearchURL(kw, cityCode, jobType) {
+  let url = `https://www.zhipin.com/web/geek/job?query=${encodeURIComponent(kw)}&city=${encodeURIComponent(cityCode)}`;
+  if (jobType === "intern") {
+    // BOSS 直聘网页版“实习/在校生”对应 experience=108
+    url += "&experience=108";
+  } else if (jobType === "fulltime") {
+    url += "&jobType=1901";
+  } else if (jobType === "campus") {
+    url += "&jobType=1901&experience=102";
+  }
+  return url;
+}
+
+async function runSearchSyncLoop({ cityName, cityCode, jobType, keywords, maxJobs }) {
   let tabId = null;
   try {
     const existing = await chrome.tabs.query({ url: "https://www.zhipin.com/web/geek/job*" });
@@ -335,6 +352,7 @@ async function runSearchSyncLoop({ cityName, cityCode, keywords, maxJobs }) {
       tabId = created.id;
     }
 
+    const typeLabel = { all: "不限", intern: "实习", fulltime: "全职", campus: "应届校招" }[jobType] || "不限";
     const perKeywordCap = Math.max(10, Math.ceil(maxJobs / keywords.length));
     for (let kIdx = 0; kIdx < keywords.length && searchActive; kIdx++) {
       const remaining = maxJobs - searchTotalSynced;
@@ -342,8 +360,8 @@ async function runSearchSyncLoop({ cityName, cityCode, keywords, maxJobs }) {
       const kw = keywords[kIdx];
       const kwTarget = Math.min(remaining, Math.max(perKeywordCap, remaining));
 
-      searchStatus = `正在打开 ${cityName} ·「${kw}」(${kIdx + 1}/${keywords.length})，准备自动向下滚屏加载（上限 ${kwTarget} 岗）...`;
-      const targetUrl = `https://www.zhipin.com/web/geek/job?query=${encodeURIComponent(kw)}&city=${encodeURIComponent(cityCode)}`;
+      searchStatus = `正在打开 ${cityName} · ${typeLabel} ·「${kw}」(${kIdx + 1}/${keywords.length})，准备自动向下滚屏加载（上限 ${kwTarget} 岗）...`;
+      const targetUrl = buildBossSearchURL(kw, cityCode, jobType);
       await chrome.tabs.update(tabId, { url: targetUrl });
       await waitTabComplete(tabId, 20000);
       await sleep(4200);

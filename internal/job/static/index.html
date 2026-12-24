@@ -317,7 +317,13 @@
               <option value="青岛">青岛</option>
               <option value="大连">大连</option>
             </select>
-            <input class="ipt" id="boss-search-keywords" placeholder="岗位关键词（单个或逗号分隔，如：Go, Kubernetes, 后端）" style="min-width:250px;flex:1;" />
+            <select class="ipt" id="boss-search-jobtype" title="选择实习或全职">
+              <option value="all">类型：不限</option>
+              <option value="intern">实习（在校生）</option>
+              <option value="fulltime">全职</option>
+              <option value="campus">全职 · 应届校招</option>
+            </select>
+            <input class="ipt" id="boss-search-keywords" placeholder="岗位关键词（单个或逗号分隔，如：Go, Kubernetes, 后端）" style="min-width:220px;flex:1;" />
             <label style="font-size:0.8rem;color:var(--muted);white-space:nowrap;">数量上限：</label>
             <input class="ipt" id="boss-search-limit" list="boss-limit-presets" type="number" min="10" max="500" step="10" value="60" style="width:96px;" title="最多自动下拉加载多少个岗位（10-500）" />
             <datalist id="boss-limit-presets">
@@ -695,6 +701,9 @@
       if (p.search_city && BOSS_CITY_CODES[p.search_city]) {
         document.getElementById("boss-search-city").value = p.search_city;
       }
+      if (p.search_job_type) {
+        document.getElementById("boss-search-jobtype").value = p.search_job_type;
+      }
       if (p.target_keywords) {
         document.getElementById("boss-search-keywords").value = p.target_keywords;
       }
@@ -707,6 +716,7 @@
       var payload = {
         resume_md: document.getElementById("pf-resume").value,
         search_city: document.getElementById("boss-search-city").value || "成都",
+        search_job_type: document.getElementById("boss-search-jobtype").value || "all",
         search_limit: Math.min(500, Math.max(10, Number(document.getElementById("boss-search-limit").value) || 60)),
         target_keywords: document.getElementById("pf-target").value,
         exclude_keywords: document.getElementById("pf-exclude").value,
@@ -734,6 +744,7 @@
       }
       var cityName = document.getElementById("boss-search-city").value || "成都";
       var cityCode = BOSS_CITY_CODES[cityName] || "100010000";
+      var jobType = document.getElementById("boss-search-jobtype").value || "all";
       var kwRaw = document.getElementById("boss-search-keywords").value.trim();
       var keywords = kwRaw.replace(/，/g, ",").split(",").map(function(s){ return s.trim(); }).filter(Boolean);
       var maxJobs = Math.min(500, Math.max(10, Number(document.getElementById("boss-search-limit").value) || 60));
@@ -744,19 +755,22 @@
       try {
         var cur = cachedProfile || (await api("/job/api/profile"));
         cur.search_city = cityName;
+        cur.search_job_type = jobType;
         cur.search_limit = maxJobs;
         cur.target_keywords = keywords.join(",");
         await api("/job/api/profile", { method: "PUT", body: JSON.stringify(cur) });
         cachedProfile = cur;
       } catch (_) {}
 
-      document.getElementById("boss-search-status").textContent = "已启动自动滚屏搜岗：" + cityName + " · " + keywords.join(" / ") + "（目标上限 " + maxJobs + " 岗）...";
+      var typeLabel = { all: "不限", intern: "实习", fulltime: "全职", campus: "应届校招" }[jobType] || "不限";
+      document.getElementById("boss-search-status").textContent = "已启动自动滚屏搜岗：" + cityName + " · " + typeLabel + " · " + keywords.join(" / ") + "（上限 " + maxJobs + " 岗）...";
       document.getElementById("btn-boss-search-stop").classList.remove("hidden");
       window.postMessage({
         source: "af-job-portal",
         type: "START_SEARCH_SYNC",
         cityName: cityName,
         cityCode: cityCode,
+        jobType: jobType,
         keywords: keywords,
         maxJobs: maxJobs
       }, location.origin);
