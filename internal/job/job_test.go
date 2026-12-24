@@ -198,3 +198,31 @@ func TestDecodeBossFontAndCleanTitle(t *testing.T) {
 		t.Fatalf("CleanJobTitle got %q", gotTitle)
 	}
 }
+
+func TestSyncChatsSkipsEmptyGhostRows(t *testing.T) {
+	store := NewMemoryStore()
+	h := NewHandler(store, Config{
+		APIToken: "tok-123",
+	})
+	mux := http.NewServeMux()
+	h.Register(mux)
+
+	body := `{"chats":[
+		{"thread_key":"630231269","last_time_text":"12-24 15:41"},
+		{"thread_key":"enc-boss-1","company":"字节跳动","hr_name":"张女士","stage":"read","last_time_text":"12-24 15:41"}
+	]}`
+	req := httptest.NewRequest(http.MethodPost, "/job/api/sync/chats", bytes.NewBufferString(body))
+	req.Header.Set("X-API-Token", "tok-123")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync chats failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Synced int `json:"synced"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+	if resp.Synced != 1 {
+		t.Fatalf("expected 1 real chat synced (skipping ghost uid row), got %d", resp.Synced)
+	}
+}

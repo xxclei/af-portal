@@ -531,17 +531,24 @@ func (h *Handler) handleSyncChats(w http.ResponseWriter, r *http.Request) {
 		}
 		salText := strings.TrimSpace(DecodeBossFont(string(in.SalaryText)))
 		lastMsg := strings.TrimSpace(DecodeBossFont(string(in.LastMessage)))
+		company := strings.TrimSpace(DecodeBossFont(string(in.Company)))
+		hrName := strings.TrimSpace(DecodeBossFont(string(in.HRName)))
+		jobTitle := CleanJobTitle(string(in.JobTitle), salText)
+		if company == "" && hrName == "" && jobTitle == "" && lastMsg == "" {
+			// 跳过 BOSS 精简索引接口产生的纯数字 uid 空壳行，防止沟通数量翻倍
+			continue
+		}
 		intent, needHuman, draft := ClassifyChatIntent(sender, lastMsg)
 		stage := inferChatStage(in, intent)
 		saved, changed, err := h.store.UpsertChat(r.Context(), ChatThread{
 			ThreadKey:        key,
 			JobExternalID:    strings.TrimSpace(string(in.JobExternalID)),
-			JobTitle:         CleanJobTitle(string(in.JobTitle), salText),
-			Company:          strings.TrimSpace(DecodeBossFont(string(in.Company))),
+			JobTitle:         jobTitle,
+			Company:          company,
 			SalaryText:       salText,
 			City:             strings.TrimSpace(DecodeBossFont(string(in.City))),
 			JobURL:           strings.TrimSpace(string(in.JobURL)),
-			HRName:           strings.TrimSpace(DecodeBossFont(string(in.HRName))),
+			HRName:           hrName,
 			HRTitle:          strings.TrimSpace(DecodeBossFont(string(in.HRTitle))),
 			Stage:            stage,
 			ExchangedContact: in.ExchangedContact || stage == StageExchanged,

@@ -110,8 +110,8 @@ window.addEventListener("message", (event) => {
     }
   }
 
-  // 沟通列表（已沟通 / 已交换）
-  if (url.includes("getGeekFriendList") || url.includes("geekFilterByLabel")) {
+  // 沟通列表（已沟通 / 已交换）—— 仅处理 getGeekFriendList，避免 geekFilterByLabel 的纯 uid 精简列表造成重复空行
+  if (url.includes("getGeekFriendList")) {
     const list = zp.result || zp.friendList || [];
     if (Array.isArray(list)) {
       let added = 0;
@@ -166,11 +166,17 @@ function ingestJobObject(raw) {
 
 function ingestChatObject(raw) {
   if (!raw || typeof raw !== "object") return false;
+  const company = str(raw.brandName || raw.companyName);
+  const hrName = str(raw.name || raw.bossName);
+  const jobTitle = str(raw.jobName);
+  const rawLastMsg = str(raw.lastText || raw.lastMsg || raw.lastMessage);
+  // 跳过仅有 uid / lastTS 而无任何公司、HR、职位或消息内容的精简索引项（避免产生 2x 幽灵重复行）
+  if (!company && !hrName && !jobTitle && !rawLastMsg) return false;
   const key = str(raw.encryptBossId || raw.securityId || raw.friendId || raw.uid);
   if (!key) return false;
   const prev = cachedChats.get(key) || {};
 
-  const lastMsg = str(raw.lastText || raw.lastMsg || raw.lastMessage) || prev.last_message || "";
+  const lastMsg = rawLastMsg || prev.last_message || "";
   const msgStatus = Number(
     raw.lastMsgStatus ??
     (raw.lastMessageInfo && raw.lastMessageInfo.status) ??
