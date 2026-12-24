@@ -475,12 +475,38 @@ function findJobScrollContainers() {
   return containers;
 }
 
+function updateFloatingHUD(text, showStop) {
+  let hud = document.getElementById("af-boss-hud");
+  if (!hud) {
+    hud = document.createElement("div");
+    hud.id = "af-boss-hud";
+    hud.style.cssText =
+      "position:fixed;right:20px;bottom:20px;z-index:999999;background:rgba(11,16,27,0.94);color:#f1f5f9;" +
+      "border:1px solid #38bdf8;border-radius:12px;padding:12px 16px;font-size:13px;line-height:1.5;" +
+      "box-shadow:0 12px 32px rgba(0,0,0,0.45);max-width:360px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;";
+    document.body.appendChild(hud);
+  }
+  hud.innerHTML = `<div style="font-weight:700;color:#38bdf8;margin-bottom:4px;">af 求职助手 · 自动滚屏采集中</div>` +
+    `<div>${text}</div>` +
+    (showStop ? `<button id="af-boss-hud-stop" style="margin-top:8px;padding:4px 10px;border-radius:6px;border:1px solid #f87171;background:rgba(248,113,113,0.2);color:#fca5a5;cursor:pointer;font-weight:600;">停止采集</button>` : "");
+  const stopBtn = document.getElementById("af-boss-hud-stop");
+  if (stopBtn) {
+    stopBtn.onclick = () => {
+      jobScrollAborted = true;
+      chrome.runtime.sendMessage({ type: "STOP_SEARCH_SYNC" }).catch(() => {});
+      updateFloatingHUD("已手动停止采集", false);
+    };
+  }
+}
+
 async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
   const uploadedKeys = new Set();
   const allCollected = new Map();
   let staleRounds = 0;
   let round = 0;
   const maxRounds = Math.min(80, Math.max(12, Math.ceil(maxJobs / 8) + 8));
+
+  updateFloatingHUD(`正在搜索 ${cityName} ·「${keyword}」（目标上限 ${maxJobs} 岗）...`, true);
 
   const harvestAndFlush = async () => {
     const freshBatch = [];
@@ -495,6 +521,7 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
         freshBatch.push(j);
       }
     }
+    updateFloatingHUD(`${cityName} ·「${keyword}」第 ${round} 屏 · 已入库 <b>${allCollected.size} / ${maxJobs}</b> 岗`, true);
     if (freshBatch.length > 0) {
       try {
         await chrome.runtime.sendMessage({
@@ -558,6 +585,7 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
     }
   }
 
+  updateFloatingHUD(`✓「${keyword}」采集结束，本词共抓取 ${allCollected.size} 岗`, false);
   return {
     ok: true,
     aborted: jobScrollAborted,
@@ -570,13 +598,46 @@ function stageWeight(s) {
   return { interview: 5, exchanged: 4, read: 3, communicated: 2, rejected: 1 }[s] || 0;
 }
 
+function detectDOMReadMarkers(list) {
+  // 不依赖 BOSS 任何具体 CSS class 名：直接扫描屏幕上所有 [已读] / [送达] 文本标签，
+  // 向上溯源到所在好友项卡片文本，与 list 中的 HR 姓名/公司精准匹配！
+  const readCards = [];
+  const deliveredCards = [];
+  const nodes = document.querySelectorAll("span, em, i, b, p, div");
+  for (const el of nodes) {
+    if (el.children.length > 2) continue;
+    const t = str(el.textContent);
+    if (t !== "[已读]" && t !== "[送达]" && !t.startsWith("[已读]") && !t.startsWith("[送达]")) continue;
+    let box = el.parentElement;
+    for (let depth = 0; depth < 6 && box && box !== document.body; depth++) {
+      const boxText = str(box.textContent);
+      if (boxText.length >= 12 && boxText.length <= 450) {
+        if (t.includes("[已读]")) readCards.push(boxText);
+        else deliveredCards.push(boxText);
+        break;
+      }
+      box = box.parentElement;
+    }
+  }
+
+  for (const c of list) {
+    if (!c.hr_name) continue;
+    const matchCard = (cards) => cards.some((txt) => txt.includes(c.hr_name) && (!c.company || txt.includes(c.company.slice(0, 4))));
+    if (matchCard(readCards)) {
+      if (stageWeight("read") > stageWeight(c.stage)) c.stage = "read";
+      c.last_sender = "me";
+    } else if (matchCard(deliveredCards)) {
+      c.last_sender = "me";
+    }
+  }
+}
+
 function collectMergedChats() {
   const list = Array.from(cachedChats.values()).map((c) => Object.assign({}, c));
   const domList = scrapeChatsFromDOM();
   const bySig = new Map();
   list.forEach((c) => bySig.set(`${c.company}|${c.hr_name}`, c));
 
-  // 把 DOM 上实时可见的 [已读] / [送达] / [已交换] / 约面状态融合到 JSON 缓存中，确保与屏幕 100% 一致
   domList.forEach((d) => {
     const sig = `${d.company}|${d.hr_name}`;
     const hit = bySig.get(sig) || list.find((x) => d.hr_name && x.hr_name === d.hr_name && (!d.company || x.company.includes(d.company) || d.company.includes(x.company)));
@@ -592,6 +653,8 @@ function collectMergedChats() {
       bySig.set(sig, d);
     }
   });
+
+  detectDOMReadMarkers(list);
   return list;
 }
 

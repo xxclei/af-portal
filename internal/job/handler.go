@@ -88,6 +88,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /job/api/sync/chats", h.protected(h.handleSyncChats))
 	mux.HandleFunc("GET /job/api/chats", h.protected(h.handleListChats))
+	mux.HandleFunc("POST /job/api/chats/{id}/resolve", h.protected(h.handleResolveChat))
 
 	mux.HandleFunc("GET /job/api/tasks", h.protected(h.handleListTasks))
 	mux.HandleFunc("POST /job/api/tasks/claim", h.protected(h.handleClaimTask))
@@ -623,6 +624,36 @@ func (h *Handler) handleListChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"chats": list, "count": len(list)})
+}
+
+func (h *Handler) handleResolveChat(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_id"})
+		return
+	}
+	var req struct {
+		Stage string `json:"stage"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req)
+	stage := strings.TrimSpace(req.Stage)
+	if stage != "" {
+		switch stage {
+		case StageCommunicated, StageRead, StageExchanged, StageInterview, StageRejected:
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_stage"})
+			return
+		}
+	}
+	if err := h.store.ResolveChat(r.Context(), id, stage); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (h *Handler) handleListTasks(w http.ResponseWriter, r *http.Request) {

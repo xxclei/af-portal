@@ -29,6 +29,7 @@ type Store interface {
 	ListJobs(ctx context.Context, statusFilter, query string, minScore int, limit int) ([]Job, error)
 
 	UpsertChat(ctx context.Context, c ChatThread) (ChatThread, bool, error)
+	ResolveChat(ctx context.Context, id int64, stage string) error
 	ListChats(ctx context.Context, stageFilter string, onlyUnread bool, limit int) ([]ChatThread, error)
 
 	EnqueueApply(ctx context.Context, jobID int64, greeting string) (ApplyTask, error)
@@ -259,6 +260,9 @@ func (m *MemoryStore) UpsertChat(_ context.Context, in ChatThread) (ChatThread, 
 		cur.LastSender = firstNonEmpty(in.LastSender, cur.LastSender)
 		cur.UnreadCount = in.UnreadCount
 		cur.LastTimeText = firstNonEmpty(in.LastTimeText, cur.LastTimeText)
+		if cur.ReadTimeText == "" && stageRank(cur.Stage) >= stageRank(StageRead) {
+			cur.ReadTimeText = firstNonEmpty(in.ReadTimeText, now.In(chinaTZ).Format("01-02 15:04"))
+		}
 		cur.Intent = in.Intent
 		cur.SuggestedReply = in.SuggestedReply
 		cur.NeedHuman = in.NeedHuman
@@ -267,11 +271,31 @@ func (m *MemoryStore) UpsertChat(_ context.Context, in ChatThread) (ChatThread, 
 	}
 	in.ID = m.nextChatID
 	m.nextChatID++
+	in.CreatedAt = now
 	in.UpdatedAt = now
+	if in.ReadTimeText == "" && stageRank(in.Stage) >= stageRank(StageRead) {
+		in.ReadTimeText = now.In(chinaTZ).Format("01-02 15:04")
+	}
 	cp := in
 	m.chats[in.ID] = &cp
 	m.chatsByKey[in.ThreadKey] = in.ID
 	return cp, true, nil
+}
+
+func (m *MemoryStore) ResolveChat(_ context.Context, id int64, stage string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.chats[id]
+	if !ok {
+		return ErrNotFound
+	}
+	cur.NeedHuman = false
+	cur.UnreadCount = 0
+	if stage != "" {
+		cur.Stage = stage
+	}
+	cur.UpdatedAt = time.Now()
+	return nil
 }
 
 func (m *MemoryStore) ListChats(_ context.Context, stageFilter string, onlyUnread bool, limit int) ([]ChatThread, error) {
@@ -616,6 +640,8 @@ func (s *MySQLStore) migrate(ctx context.Context) error {
 			suggested_reply TEXT NOT NULL,
 			need_human BOOLEAN NOT NULL DEFAULT FALSE,
 			last_time_text VARCHAR(64) NOT NULL DEFAULT '',
+			read_time_text VARCHAR(64) NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 			INDEX idx_chats_stage (stage, updated_at DESC),
 			INDEX idx_chats_unread (unread_count, updated_at DESC)
@@ -650,22 +676,25 @@ func (s *MySQLStore) migrate(ctx context.Context) error {
 		}
 	}
 
-	// 平滑补列（兼容已建好的旧 user_profile 表）
+	// 平滑补列（兼容已建好的旧 user_profile 与 chat_threads 表）
 	for _, col := range []struct {
-		name string
-		ddl  string
+		table string
+		name  string
+		ddl   string
 	}{
-		{"search_city", "ALTER TABLE user_profile ADD COLUMN search_city VARCHAR(64) NOT NULL DEFAULT '成都' AFTER resume_md"},
-		{"search_job_type", "ALTER TABLE user_profile ADD COLUMN search_job_type VARCHAR(32) NOT NULL DEFAULT 'all' AFTER search_city"},
-		{"search_pages", "ALTER TABLE user_profile ADD COLUMN search_pages INT NOT NULL DEFAULT 2 AFTER search_job_type"},
-		{"search_limit", "ALTER TABLE user_profile ADD COLUMN search_limit INT NOT NULL DEFAULT 60 AFTER search_pages"},
+		{"user_profile", "search_city", "ALTER TABLE user_profile ADD COLUMN search_city VARCHAR(64) NOT NULL DEFAULT '成都' AFTER resume_md"},
+		{"user_profile", "search_job_type", "ALTER TABLE user_profile ADD COLUMN search_job_type VARCHAR(32) NOT NULL DEFAULT 'all' AFTER search_city"},
+		{"user_profile", "search_pages", "ALTER TABLE user_profile ADD COLUMN search_pages INT NOT NULL DEFAULT 2 AFTER search_job_type"},
+		{"user_profile", "search_limit", "ALTER TABLE user_profile ADD COLUMN search_limit INT NOT NULL DEFAULT 60 AFTER search_pages"},
+		{"chat_threads", "read_time_text", "ALTER TABLE chat_threads ADD COLUMN read_time_text VARCHAR(64) NOT NULL DEFAULT '' AFTER last_time_text"},
+		{"chat_threads", "created_at", "ALTER TABLE chat_threads ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER read_time_text"},
 	} {
 		var cnt int
 		if err := s.db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_profile' AND COLUMN_NAME = ?`,
-			col.name).Scan(&cnt); err == nil && cnt == 0 {
+			`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+			col.table, col.name).Scan(&cnt); err == nil && cnt == 0 {
 			if _, err := s.db.ExecContext(ctx, col.ddl); err != nil {
-				return fmt.Errorf("add column %s: %w", col.name, err)
+				return fmt.Errorf("add column %s.%s: %w", col.table, col.name, err)
 			}
 		}
 	}
@@ -919,10 +948,15 @@ func (s *MySQLStore) UpsertChat(ctx context.Context, c ChatThread) (ChatThread, 
 	}
 	changed := isNew || oldMsg != c.LastMessage || oldUnread != c.UnreadCount || oldStage != mergedStage
 
+	readTimeText := strings.TrimSpace(c.ReadTimeText)
+	if readTimeText == "" && stageRank(mergedStage) >= stageRank(StageRead) {
+		readTimeText = time.Now().In(chinaTZ).Format("01-02 15:04")
+	}
+
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO chat_threads
-		(thread_key, job_external_id, job_title, company, salary_text, city, job_url, hr_name, hr_title, stage, exchanged_contact, resume_sent, interview_time, last_message, last_sender, unread_count, intent, suggested_reply, need_human, last_time_text)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(thread_key, job_external_id, job_title, company, salary_text, city, job_url, hr_name, hr_title, stage, exchanged_contact, resume_sent, interview_time, last_message, last_sender, unread_count, intent, suggested_reply, need_human, last_time_text, read_time_text)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 		job_external_id = IF(VALUES(job_external_id) <> '', VALUES(job_external_id), job_external_id),
 		job_title = IF(VALUES(job_title) <> '', VALUES(job_title), job_title),
@@ -942,22 +976,48 @@ func (s *MySQLStore) UpsertChat(ctx context.Context, c ChatThread) (ChatThread, 
 		intent = VALUES(intent),
 		suggested_reply = VALUES(suggested_reply),
 		need_human = VALUES(need_human),
-		last_time_text = IF(VALUES(last_time_text) <> '', VALUES(last_time_text), last_time_text)`,
+		last_time_text = IF(VALUES(last_time_text) <> '', VALUES(last_time_text), last_time_text),
+		read_time_text = IF(read_time_text <> '', read_time_text, VALUES(read_time_text))`,
 		c.ThreadKey, c.JobExternalID, c.JobTitle, c.Company, c.SalaryText, c.City, c.JobURL,
 		c.HRName, c.HRTitle, mergedStage, c.ExchangedContact, c.ResumeSent, c.InterviewTime,
-		c.LastMessage, c.LastSender, c.UnreadCount, c.Intent, c.SuggestedReply, c.NeedHuman, c.LastTimeText,
+		c.LastMessage, c.LastSender, c.UnreadCount, c.Intent, c.SuggestedReply, c.NeedHuman, c.LastTimeText, readTimeText,
 	)
 	if err != nil {
 		return ChatThread{}, false, err
 	}
 	var out ChatThread
 	err = s.db.QueryRowContext(ctx,
-		`SELECT id, thread_key, job_external_id, job_title, company, salary_text, city, job_url, hr_name, hr_title, stage, exchanged_contact, resume_sent, interview_time, last_message, last_sender, unread_count, intent, suggested_reply, need_human, last_time_text, updated_at
+		`SELECT id, thread_key, job_external_id, job_title, company, salary_text, city, job_url, hr_name, hr_title, stage, exchanged_contact, resume_sent, interview_time, last_message, last_sender, unread_count, intent, suggested_reply, need_human, last_time_text, read_time_text, created_at, updated_at
 		 FROM chat_threads WHERE thread_key = ?`, c.ThreadKey).
 		Scan(&out.ID, &out.ThreadKey, &out.JobExternalID, &out.JobTitle, &out.Company, &out.SalaryText, &out.City, &out.JobURL,
 			&out.HRName, &out.HRTitle, &out.Stage, &out.ExchangedContact, &out.ResumeSent, &out.InterviewTime,
-			&out.LastMessage, &out.LastSender, &out.UnreadCount, &out.Intent, &out.SuggestedReply, &out.NeedHuman, &out.LastTimeText, &out.UpdatedAt)
+			&out.LastMessage, &out.LastSender, &out.UnreadCount, &out.Intent, &out.SuggestedReply, &out.NeedHuman, &out.LastTimeText, &out.ReadTimeText, &out.CreatedAt, &out.UpdatedAt)
 	return out, changed, err
+}
+
+func (s *MySQLStore) ResolveChat(ctx context.Context, id int64, stage string) error {
+	var res sql.Result
+	var err error
+	nowCST := time.Now().In(chinaTZ).Format("01-02 15:04")
+	if stage != "" {
+		if stageRank(stage) >= stageRank(StageRead) {
+			res, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0, stage = ?, read_time_text = IF(read_time_text='', ?, read_time_text) WHERE id = ?`, stage, nowCST, id)
+		} else {
+			res, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0, stage = ? WHERE id = ?`, stage, id)
+		}
+	} else {
+		res, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0 WHERE id = ?`, id)
+	}
+	if err != nil {
+		return err
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		var exists int
+		if qErr := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE id = ?`, id).Scan(&exists); qErr == nil && exists == 0 {
+			return ErrNotFound
+		}
+	}
+	return nil
 }
 
 func (s *MySQLStore) ListChats(ctx context.Context, stageFilter string, onlyUnread bool, limit int) ([]ChatThread, error) {
@@ -973,11 +1033,11 @@ func (s *MySQLStore) ListChats(ctx context.Context, stageFilter string, onlyUnre
 	if onlyUnread {
 		where = append(where, "unread_count > 0")
 	}
-	q := `SELECT id, thread_key, job_external_id, job_title, company, salary_text, city, job_url, hr_name, hr_title, stage, exchanged_contact, resume_sent, interview_time, last_message, last_sender, unread_count, intent, suggested_reply, need_human, last_time_text, updated_at FROM chat_threads`
+	q := `SELECT id, thread_key, job_external_id, job_title, company, salary_text, city, job_url, hr_name, hr_title, stage, exchanged_contact, resume_sent, interview_time, last_message, last_sender, unread_count, intent, suggested_reply, need_human, last_time_text, read_time_text, created_at, updated_at FROM chat_threads`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += ` ORDER BY FIELD(stage,'interview','exchanged','read','communicated','rejected'), need_human DESC, (unread_count > 0) DESC, updated_at DESC LIMIT ?`
+	q += ` ORDER BY need_human DESC, FIELD(stage,'interview','exchanged','read','communicated','rejected'), (unread_count > 0) DESC, updated_at DESC LIMIT ?`
 	args = append(args, limit)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
@@ -990,7 +1050,7 @@ func (s *MySQLStore) ListChats(ctx context.Context, stageFilter string, onlyUnre
 		var c ChatThread
 		if err := rows.Scan(&c.ID, &c.ThreadKey, &c.JobExternalID, &c.JobTitle, &c.Company, &c.SalaryText, &c.City, &c.JobURL,
 			&c.HRName, &c.HRTitle, &c.Stage, &c.ExchangedContact, &c.ResumeSent, &c.InterviewTime,
-			&c.LastMessage, &c.LastSender, &c.UnreadCount, &c.Intent, &c.SuggestedReply, &c.NeedHuman, &c.LastTimeText, &c.UpdatedAt); err != nil {
+			&c.LastMessage, &c.LastSender, &c.UnreadCount, &c.Intent, &c.SuggestedReply, &c.NeedHuman, &c.LastTimeText, &c.ReadTimeText, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

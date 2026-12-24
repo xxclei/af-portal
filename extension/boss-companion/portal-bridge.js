@@ -1,11 +1,15 @@
 // 运行在 af 求职看板页面（/job）：负责与看板前端握手并完成“一键绑定扩展”（免手工复制 URL 和 Token）。
+const BRIDGE_VERSION = "0.3.0";
+
 (function () {
   function announceReady() {
     chrome.runtime.sendMessage({ type: "GET_BINDING_STATUS" }, (res) => {
+      if (chrome.runtime.lastError) return;
       window.postMessage(
         {
           source: "af-boss-ext",
           type: "EXT_READY",
+          extVersion: BRIDGE_VERSION,
           boundServerUrl: (res && res.serverUrl) || "",
           hasToken: Boolean(res && res.hasToken)
         },

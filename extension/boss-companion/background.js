@@ -13,20 +13,20 @@ let chatSyncStatus = "空闲";
 let chatLastSyncedAt = "";
 const CHAT_POLL_ALARM = "af-auto-chat-sync";
 
-// 定时自动巡检闹钟触发器（Chrome MV3 Alarms API，休眠也会按时唤醒）
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm && alarm.name === CHAT_POLL_ALARM) {
-    runAutoChatSync({ maxScrolls: 3, trigger: "定时自动巡检" });
-  }
-});
-
-// 扩展启动时自动恢复用户开启的定时同步闹钟
-chrome.storage.local.get(["autoChatPollMin"], (d) => {
-  const mins = Number(d && d.autoChatPollMin) || 0;
-  if (mins >= 5) {
-    chrome.alarms.create(CHAT_POLL_ALARM, { periodInMinutes: mins });
-  }
-});
+// 定时自动巡检闹钟触发器（Chrome MV3 Alarms API，休眠也会按时唤醒；安全判空避免旧权限报错）
+if (chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm && alarm.name === CHAT_POLL_ALARM) {
+      runAutoChatSync({ maxScrolls: 3, trigger: "定时自动巡检" });
+    }
+  });
+  chrome.storage.local.get(["autoChatPollMin"], (d) => {
+    const mins = Number(d && d.autoChatPollMin) || 0;
+    if (mins >= 5) {
+      chrome.alarms.create(CHAT_POLL_ALARM, { periodInMinutes: mins });
+    }
+  });
+}
 
 const BOSS_CITY_CODES = {
   "全国": "100010000", "北京": "101010100", "上海": "101020100", "广州": "101280100",
@@ -344,11 +344,13 @@ function buildBossSearchURL(kw, cityCode, jobType) {
 async function runSearchSyncLoop({ cityName, cityCode, jobType, keywords, maxJobs }) {
   let tabId = null;
   try {
+    // 必须激活到前台，避免 Chrome 节流后台标签页导致 BOSS 无限滚动懒加载不触发，同时方便用户实时看见进度与验证码
     const existing = await chrome.tabs.query({ url: "https://www.zhipin.com/web/geek/job*" });
     if (existing.length > 0) {
       tabId = existing[0].id;
+      await chrome.tabs.update(tabId, { active: true });
     } else {
-      const created = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/job", active: false });
+      const created = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/job", active: true });
       tabId = created.id;
     }
 

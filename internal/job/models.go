@@ -183,6 +183,8 @@ type ChatThread struct {
 	SuggestedReply   string    `json:"suggested_reply"`
 	NeedHuman        bool      `json:"need_human"`
 	LastTimeText     string    `json:"last_time_text"`
+	ReadTimeText     string    `json:"read_time_text"` // 首次检测到已读/被查看的时间（北京时间）
+	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
