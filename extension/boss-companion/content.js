@@ -539,7 +539,7 @@ function updateFloatingHUD(text, showStop) {
 async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
   const uploadedKeys = new Set();
   const allCollected = new Map();
-  let staleRounds = 0;
+  let noGrowthRounds = 0;
   let round = 0;
   const maxRounds = Math.min(120, Math.max(20, Math.ceil(maxJobs / 10) + 15));
 
@@ -565,7 +565,8 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
 
   const harvestAndFlush = async () => {
     const { added, freshBatch } = absorbNow();
-    updateFloatingHUD(`${cityName} ·「${keyword}」第 ${round} 轮 · 已入库 <b>${allCollected.size} / ${maxJobs}</b> 岗`, true);
+    const staleHint = noGrowthRounds > 0 ? ` · 无新增 ${noGrowthRounds}/3` : "";
+    updateFloatingHUD(`${cityName} ·「${keyword}」第 ${round} 轮 · 已入库 <b>${allCollected.size} / ${maxJobs}</b> 岗${staleHint}`, true);
     if (freshBatch.length > 0) {
       try {
         const ack = await chrome.runtime.sendMessage({
@@ -587,27 +588,22 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
 
   const scrollToBottomNow = (nudge) => {
     const containers = findJobScrollContainers();
-    let moved = false;
     containers.forEach((el) => {
       const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
-      const prevTop = el.scrollTop;
-      if (nudge && prevTop > 180) {
+      if (nudge && maxTop > 220) {
         el.scrollTop = Math.max(0, maxTop - 260);
         el.dispatchEvent(new Event("scroll", { bubbles: true }));
       }
       el.scrollTop = el.scrollHeight;
       el.dispatchEvent(new Event("scroll", { bubbles: true }));
       el.dispatchEvent(new WheelEvent("wheel", { deltaY: 600, bubbles: true }));
-      if (el.scrollTop > prevTop + 20) moved = true;
     });
     const docEl = document.scrollingElement || document.documentElement;
-    const prevWinY = window.scrollY;
-    if (nudge && prevWinY > 180) {
+    if (nudge && docEl.scrollHeight > window.innerHeight + 220) {
       window.scrollTo({ top: Math.max(0, docEl.scrollHeight - window.innerHeight - 260), behavior: "auto" });
     }
     window.scrollTo({ top: docEl.scrollHeight, behavior: "auto" });
     window.dispatchEvent(new Event("scroll"));
-    if (window.scrollY > prevWinY + 20) moved = true;
 
     const cards = document.querySelectorAll(".job-card-wrapper, .job-card-box, li.job-card-left");
     if (cards.length > 0) {
@@ -615,7 +611,6 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
         cards[cards.length - 1].scrollIntoView({ block: "end", behavior: "auto" });
       } catch (_) {}
     }
-    return moved;
   };
 
   const waitForNewJobs = async (beforeCount, maxWaitMs) => {
@@ -639,26 +634,16 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
 
     round++;
     const beforeCount = allCollected.size;
-    const beforeCards = document.querySelectorAll(".job-card-wrapper, .job-card-box, li.job-card-left").length;
 
     // 每次直接滚到当前列表最底部，立刻触发 BOSS 无限下拉加载下一批
-    const moved = scrollToBottomNow(staleRounds > 0);
-    await waitForNewJobs(beforeCount, staleRounds > 0 ? 2600 : 1800);
+    scrollToBottomNow(noGrowthRounds > 0);
+    await waitForNewJobs(beforeCount, noGrowthRounds > 0 ? 2200 : 1600);
     await harvestAndFlush();
 
     if (allCollected.size >= maxJobs) break;
 
-    const afterCards = document.querySelectorAll(".job-card-wrapper, .job-card-box, li.job-card-left").length;
-    const gotMore = allCollected.size > beforeCount || afterCards > beforeCards;
-
-    if (gotMore) {
-      staleRounds = 0;
-      continue;
-    }
-
-    // 如果尚未到底（只是刚向下移动了一大段），不计入停滞，立刻继续下滚
-    if (moved) {
-      staleRounds = 0;
+    if (allCollected.size > beforeCount) {
+      noGrowthRounds = 0;
       continue;
     }
 
@@ -666,23 +651,25 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
     const nextBtn = document.querySelector(".options-pages a.next:not(.disabled), .ui-icon-arrow-right");
     if (nextBtn) {
       nextBtn.click();
-      await waitForNewJobs(beforeCount, 2800);
+      await waitForNewJobs(beforeCount, 2400);
       await harvestAndFlush();
       if (allCollected.size > beforeCount) {
-        staleRounds = 0;
+        noGrowthRounds = 0;
         continue;
       }
     }
 
-    // 已在底部但暂未吐新数据：向上回弹 260px 再压底重新触发 IntersectionObserver
+    // 严格按「连续 3 轮无新增岗位」跳过当前关键词并继续下一个
+    noGrowthRounds++;
+    updateFloatingHUD(`${cityName} ·「${keyword}」第 ${round} 轮 · 已入库 <b>${allCollected.size} / ${maxJobs}</b> 岗 · 无新增 ${noGrowthRounds}/3`, true);
     const bodyText = (document.body && document.body.innerText) || "";
     const hitBottomText = /没有更多了|已经到底了|暂无更多职位|到底啦/.test(bodyText);
-    staleRounds++;
-    if (hitBottomText && staleRounds >= 2) break;
-    if (staleRounds >= 4) break;
+    if (noGrowthRounds >= 3 || (hitBottomText && noGrowthRounds >= 2)) {
+      break;
+    }
   }
 
-  updateFloatingHUD(`✓「${keyword}」采集结束，本词共抓取 ${allCollected.size} 岗`, false);
+  updateFloatingHUD(`✓「${keyword}」采集结束（本词 ${allCollected.size} 岗），准备继续下一个...`, false);
   return {
     ok: true,
     aborted: jobScrollAborted,
