@@ -171,6 +171,11 @@ function ingestChatObject(raw) {
   const prev = cachedChats.get(key) || {};
 
   const lastMsg = str(raw.lastText || raw.lastMsg || raw.lastMessage) || prev.last_message || "";
+  const msgStatus = Number(raw.lastMsgStatus ?? (raw.lastMessageInfo && raw.lastMessageInfo.status) ?? raw.readStatus ?? 0);
+  const isRead = Boolean(
+    msgStatus === 2 || raw.isRead === true || raw.bothRead === true ||
+    /\[已读\]/.test(lastMsg)
+  );
   const hasWechatOrPhone = Boolean(
     raw.bothExchange || raw.wechatExchange || raw.phoneExchange ||
     raw.hasWechat || raw.hasPhone || raw.isExchange || raw.relationType === 2 ||
@@ -179,16 +184,17 @@ function ingestChatObject(raw) {
   const resumeSent = Boolean(raw.resumeSent || raw.hasSendResume || /已发送.*简历|附件简历/.test(lastMsg));
   const hasInterview = Boolean(raw.hasInterview || raw.interviewId || /面试邀请|已接受面试|待面试/.test(lastMsg));
 
+  const lastSender = raw.lastIsSelf === true || raw.lastMsgFromSelf === true || (raw.lastMessageInfo && raw.lastMessageInfo.fromSelf === true) || /^\[(已读|送达)\]/.test(lastMsg)
+    ? "me"
+    : (lastMsg ? "hr" : (prev.last_sender || "unknown"));
+
   let stage = prev.stage || "communicated";
   if (hasInterview) stage = "interview";
   else if (hasWechatOrPhone || resumeSent) stage = "exchanged";
   else if (raw.relationType === 4 || /不太合适|已结束/.test(lastMsg)) stage = "rejected";
+  else if (isRead) stage = "read";
 
   const jobId = str(raw.encryptJobId) || prev.job_external_id || "";
-  const lastSender = raw.lastIsSelf === true || raw.lastMsgFromSelf === true || /^\[(已读|送达)\]/.test(lastMsg)
-    ? "me"
-    : (lastMsg ? "hr" : (prev.last_sender || "unknown"));
-
   cachedChats.set(key, {
     thread_key: key,
     job_external_id: jobId,
@@ -319,6 +325,8 @@ function scrapeChatsFromDOM() {
       resumeSent = /简历/.test(text);
     } else if (/不合适|已结束/.test(text)) {
       stage = "rejected";
+    } else if (/\[已读\]/.test(text) || el.querySelector(".status-read")) {
+      stage = "read";
     }
 
     if (!hrName && !company && !lastMsg) return;
@@ -406,15 +414,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse({ ok: false, risk });
       return;
     }
-    const list = Array.from(cachedChats.values());
-    const domList = scrapeChatsFromDOM();
-    const seen = new Set(list.map((c) => `${c.company}|${c.hr_name}`));
-    domList.forEach((c) => {
-      const sig = `${c.company}|${c.hr_name}`;
-      if (!seen.has(sig)) list.push(c);
-    });
-    sendResponse({ ok: true, chats: list });
+    sendResponse({ ok: true, chats: collectMergedChats() });
     return;
+  }
+
+  if (msg.type === "AUTO_SCROLL_AND_COLLECT_CHATS") {
+    autoScrollAndCollectChats(Number(msg.maxScrolls) || 8).then(sendResponse);
+    return true;
   }
 
   if (msg.type === "EXECUTE_APPLY") {
@@ -422,6 +428,92 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 });
+
+function stageWeight(s) {
+  return { interview: 5, exchanged: 4, read: 3, communicated: 2, rejected: 1 }[s] || 0;
+}
+
+function collectMergedChats() {
+  const list = Array.from(cachedChats.values()).map((c) => Object.assign({}, c));
+  const domList = scrapeChatsFromDOM();
+  const bySig = new Map();
+  list.forEach((c) => bySig.set(`${c.company}|${c.hr_name}`, c));
+
+  // 把 DOM 上实时可见的 [已读] / [送达] / [已交换] / 约面状态融合到 JSON 缓存中，确保与屏幕 100% 一致
+  domList.forEach((d) => {
+    const sig = `${d.company}|${d.hr_name}`;
+    const hit = bySig.get(sig) || list.find((x) => d.hr_name && x.hr_name === d.hr_name && (!d.company || x.company.includes(d.company) || d.company.includes(x.company)));
+    if (hit) {
+      if (stageWeight(d.stage) > stageWeight(hit.stage)) hit.stage = d.stage;
+      if (d.last_sender === "me") hit.last_sender = "me";
+      if (d.exchanged_contact) hit.exchanged_contact = true;
+      if (d.resume_sent) hit.resume_sent = true;
+      if (d.interview_time && !hit.interview_time) hit.interview_time = d.interview_time;
+      if (d.unread_count > hit.unread_count) hit.unread_count = d.unread_count;
+    } else {
+      list.push(d);
+      bySig.set(sig, d);
+    }
+  });
+  return list;
+}
+
+function findChatScrollContainer() {
+  const selectors = [".user-list", ".chat-user", ".friend-list", ".geek-list", ".user-list-content"];
+  for (const sel of selectors) {
+    const el = document.querySelector(sel);
+    if (el && el.scrollHeight > el.clientHeight + 20) return el;
+  }
+  const sample = document.querySelector(".friend-content, .geek-item, li[role='listitem']");
+  let cur = sample && sample.parentElement;
+  while (cur && cur !== document.body) {
+    const style = window.getComputedStyle(cur);
+    if ((style.overflowY === "auto" || style.overflowY === "scroll") && cur.scrollHeight > cur.clientHeight + 20) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+
+async function autoScrollAndCollectChats(maxScrolls) {
+  const risk0 = detectRiskOrCaptcha();
+  if (risk0) return { ok: false, risk: risk0 };
+
+  const scroller = findChatScrollContainer();
+  const allByKey = new Map();
+  const absorb = () => {
+    collectMergedChats().forEach((c) => {
+      const k = c.thread_key || `${c.company}|${c.hr_name}|${c.job_title}`;
+      allByKey.set(k, Object.assign({}, allByKey.get(k) || {}, c));
+    });
+  };
+
+  absorb();
+  let staleRounds = 0;
+  for (let i = 0; i < maxScrolls; i++) {
+    const risk = detectRiskOrCaptcha();
+    if (risk) return { ok: false, risk };
+
+    const beforeTop = scroller.scrollTop;
+    const beforeSize = allByKey.size;
+    scroller.scrollTop = beforeTop + Math.max(420, Math.floor(scroller.clientHeight * 0.85));
+    await sleep(1600);
+    absorb();
+
+    if (scroller.scrollTop === beforeTop && allByKey.size === beforeSize) {
+      staleRounds++;
+      if (staleRounds >= 2) break;
+    } else {
+      staleRounds = 0;
+    }
+  }
+  try {
+    scroller.scrollTop = 0;
+  } catch (_) {}
+
+  return { ok: true, chats: Array.from(allByKey.values()) };
+}
 
 async function executeSingleApply(task) {
   const risk = detectRiskOrCaptcha();

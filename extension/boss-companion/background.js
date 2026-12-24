@@ -8,6 +8,26 @@ let searchActive = false;
 let searchStatus = "空闲";
 let searchTotalSynced = 0;
 
+let chatSyncActive = false;
+let chatSyncStatus = "空闲";
+let chatLastSyncedAt = "";
+const CHAT_POLL_ALARM = "af-auto-chat-sync";
+
+// 定时自动巡检闹钟触发器（Chrome MV3 Alarms API，休眠也会按时唤醒）
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm && alarm.name === CHAT_POLL_ALARM) {
+    runAutoChatSync({ maxScrolls: 3, trigger: "定时自动巡检" });
+  }
+});
+
+// 扩展启动时自动恢复用户开启的定时同步闹钟
+chrome.storage.local.get(["autoChatPollMin"], (d) => {
+  const mins = Number(d && d.autoChatPollMin) || 0;
+  if (mins >= 5) {
+    chrome.alarms.create(CHAT_POLL_ALARM, { periodInMinutes: mins });
+  }
+});
+
 const BOSS_CITY_CODES = {
   "全国": "100010000", "北京": "101010100", "上海": "101020100", "广州": "101280100",
   "深圳": "101280600", "杭州": "101210100", "成都": "101270100", "南京": "101190100",
@@ -164,8 +184,130 @@ async function handleMessage(msg) {
     case "GET_SEARCH_STATUS": {
       return { ok: true, active: searchActive, status: searchStatus, totalSynced: searchTotalSynced };
     }
+    case "START_AUTO_CHAT_SYNC": {
+      if (chatSyncActive) {
+        return { ok: true, active: true, status: chatSyncStatus, lastSyncedAt: chatLastSyncedAt };
+      }
+      const maxScrolls = Math.min(12, Math.max(2, Number(msg.maxScrolls) || 8));
+      chatSyncStatus = "正在后台打开 BOSS 沟通与面试页并自动滚动采集...";
+      runAutoChatSync({ maxScrolls, trigger: "一键全量同步" });
+      return { ok: true, active: true, status: chatSyncStatus, lastSyncedAt: chatLastSyncedAt };
+    }
+    case "SET_AUTO_CHAT_POLL": {
+      const mins = Number(msg.intervalMin) || 0;
+      await chrome.storage.local.set({ autoChatPollMin: mins });
+      await chrome.alarms.clear(CHAT_POLL_ALARM);
+      if (mins >= 5) {
+        chrome.alarms.create(CHAT_POLL_ALARM, { periodInMinutes: mins });
+        chatSyncStatus = `已开启每 ${mins} 分钟自动同步沟通与约面进度`;
+      } else {
+        chatSyncStatus = "已关闭定时自动同步";
+      }
+      return { ok: true, intervalMin: mins, status: chatSyncStatus, lastSyncedAt: chatLastSyncedAt };
+    }
+    case "GET_AUTO_CHAT_STATUS": {
+      const d = await chrome.storage.local.get(["autoChatPollMin"]);
+      return {
+        ok: true,
+        active: chatSyncActive,
+        status: chatSyncStatus,
+        intervalMin: Number(d && d.autoChatPollMin) || 0,
+        lastSyncedAt: chatLastSyncedAt
+      };
+    }
     default:
       return { ok: false, error: "unknown_message" };
+  }
+}
+
+async function runAutoChatSync({ maxScrolls = 8, trigger = "自动同步" } = {}) {
+  if (chatSyncActive) return;
+  const { apiToken } = await getConfig();
+  if (!apiToken) {
+    chatSyncStatus = "未绑定云端 API Token，已跳过自动同步";
+    return;
+  }
+
+  chatSyncActive = true;
+  let totalSynced = 0;
+  let totalAlerted = 0;
+  try {
+    // 1. 优先复用已有 BOSS 沟通标签页，否则后台静默打开一个（不打断当前工作）
+    let chatTabId = null;
+    let createdTemp = false;
+    const chatTabs = await chrome.tabs.query({ url: "https://www.zhipin.com/web/geek/chat*" });
+    if (chatTabs.length > 0) {
+      chatTabId = chatTabs[0].id;
+      chatSyncStatus = `${trigger}：正在刷新已有 BOSS 沟通页并平缓滚动采集...`;
+      await chrome.tabs.reload(chatTabId);
+    } else {
+      chatSyncStatus = `${trigger}：正在后台打开 BOSS 沟通页...`;
+      const t = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/chat", active: false });
+      chatTabId = t.id;
+      createdTemp = true;
+    }
+
+    await waitTabComplete(chatTabId, 20000);
+    await sleep(4000);
+
+    let resChat = null;
+    try {
+      resChat = await chrome.tabs.sendMessage(chatTabId, { type: "AUTO_SCROLL_AND_COLLECT_CHATS", maxScrolls });
+    } catch (_) {
+      await sleep(2500);
+      resChat = await chrome.tabs.sendMessage(chatTabId, { type: "AUTO_SCROLL_AND_COLLECT_CHATS", maxScrolls });
+    }
+
+    if (!resChat || !resChat.ok) {
+      if (resChat && resChat.risk) {
+        chatSyncStatus = `⚠ ${trigger}暂停（安全验证）：${resChat.risk}`;
+        await chrome.tabs.update(chatTabId, { active: true }).catch(() => {});
+        await chrome.alarms.clear(CHAT_POLL_ALARM).catch(() => {});
+        await callBackend("/job/api/circuit/trip", "POST", { reason: resChat.risk }).catch(() => {});
+        return;
+      }
+      throw new Error("沟通页未采集到数据，请确认 BOSS 已登录");
+    }
+
+    if (Array.isArray(resChat.chats) && resChat.chats.length > 0) {
+      const up = await callBackend("/job/api/sync/chats", "POST", { chats: resChat.chats });
+      totalSynced += Number(up.synced || 0);
+      totalAlerted += Number(up.alerted || 0);
+    }
+
+    // 2. 顺手静默拉取一次「面试页」确保全部约面记录同步到位
+    chatSyncStatus = `${trigger}：已同步 ${totalSynced} 条沟通，正在核对约面列表...`;
+    let intTabId = createdTemp ? chatTabId : null;
+    if (!intTabId) {
+      const t2 = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/interview", active: false });
+      intTabId = t2.id;
+      createdTemp = true;
+    } else {
+      await chrome.tabs.update(intTabId, { url: "https://www.zhipin.com/web/geek/interview" });
+    }
+    await waitTabComplete(intTabId, 16000);
+    await sleep(3000);
+    try {
+      const resInt = await chrome.tabs.sendMessage(intTabId, { type: "COLLECT_CHATS" });
+      if (resInt && resInt.ok && Array.isArray(resInt.chats) && resInt.chats.length > 0) {
+        const up2 = await callBackend("/job/api/sync/chats", "POST", { chats: resInt.chats });
+        totalSynced += Number(up2.synced || 0);
+        totalAlerted += Number(up2.alerted || 0);
+      }
+    } catch (_) {}
+
+    if (createdTemp && intTabId) {
+      await chrome.tabs.remove(intTabId).catch(() => {});
+    }
+
+    const now = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    chatLastSyncedAt = `${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`;
+    chatSyncStatus = `✓ ${trigger}完成 (${chatLastSyncedAt})：共同步 ${totalSynced} 条沟通/交换/约面，需人工关注 ${totalAlerted} 条`;
+  } catch (err) {
+    chatSyncStatus = `✕ ${trigger}失败：${err.message || String(err)}`;
+  } finally {
+    chatSyncActive = false;
   }
 }
 

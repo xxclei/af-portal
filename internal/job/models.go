@@ -68,9 +68,10 @@ const (
 	TaskRiskPause = "risk_paused"
 )
 
-// 沟通阶段常量（对应 BOSS 直聘「已沟通 / 已交换 / 已约面 / 已结束」）
+// 沟通阶段常量（对应 BOSS 直聘「已沟通 / 已读 / 已交换 / 约面 / 已结束」）
 const (
-	StageCommunicated = "communicated" // 已沟通 / 已打招呼
+	StageCommunicated = "communicated" // 已沟通 / 已送达
+	StageRead         = "read"         // 已读 / HR 已看或已回复
 	StageExchanged    = "exchanged"    // 已交换微信/电话 或 已发简历
 	StageInterview    = "interview"    // 已约面 / 待面试
 	StageRejected     = "rejected"     // 不合适 / 已结束
@@ -210,6 +211,7 @@ type DashboardStats struct {
 	AppliedToday    int          `json:"applied_today"`
 	DailyLimit      int          `json:"daily_limit"`
 	CommunicatedCnt int          `json:"communicated_count"`
+	ReadCnt         int          `json:"read_count"`
 	ExchangedCnt    int          `json:"exchanged_count"`
 	InterviewCnt    int          `json:"interview_count"`
 	UnreadChats     int          `json:"unread_chats"`

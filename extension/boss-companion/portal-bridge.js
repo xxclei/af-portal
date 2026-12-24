@@ -84,6 +84,23 @@
           location.origin
         );
       });
+      return;
+    }
+
+    if (msg.type === "START_AUTO_CHAT_SYNC" || msg.type === "SET_AUTO_CHAT_POLL" || msg.type === "GET_AUTO_CHAT_STATUS") {
+      chrome.runtime.sendMessage(msg, (res) => {
+        window.postMessage(
+          {
+            source: "af-boss-ext",
+            type: "CHAT_SYNC_STATUS",
+            active: Boolean(res && res.active),
+            status: (res && (res.status || res.error)) || "",
+            intervalMin: (res && res.intervalMin) || 0,
+            lastSyncedAt: (res && res.lastSyncedAt) || ""
+          },
+          location.origin
+        );
+      });
     }
   });
 

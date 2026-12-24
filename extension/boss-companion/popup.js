@@ -9,6 +9,7 @@ function setLog(text) {
 function renderStats(st) {
   if (!st) return;
   document.getElementById("s-comm").textContent = st.communicated_count ?? 0;
+  document.getElementById("s-read").textContent = st.read_count ?? 0;
   document.getElementById("s-exch").textContent = st.exchanged_count ?? 0;
   document.getElementById("s-intv").textContent = st.interview_count ?? 0;
 }

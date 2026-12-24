@@ -278,12 +278,12 @@
         <div class="stat-card"><div class="k">待审批候选岗</div><div class="v" id="st-pending">0</div><div class="sub" id="st-llm">AI 引擎：-</div></div>
         <div class="stat-card"><div class="k">待投递队列</div><div class="v" id="st-queued">0</div><div class="sub">由本机扩展低频执行</div></div>
         <div class="stat-card"><div class="k">今日投递配额</div><div class="v" id="st-today">0 / 30</div><div class="sub" id="st-applied-total">累计已投：0</div></div>
-        <div class="stat-card"><div class="k">已沟通 / 已交换 / 约面</div><div class="v" id="st-funnel">0 / 0 / 0</div><div class="sub" id="st-chats">未读 0 · 需人工 0</div></div>
+        <div class="stat-card"><div class="k">已沟通 / 已读 / 已交换 / 约面</div><div class="v" id="st-funnel" style="font-size:1.3rem;">0 / 0 / 0 / 0</div><div class="sub" id="st-chats">未读 0 · 需人工 0</div></div>
       </div>
 
       <div class="tabs">
         <button class="tab-btn active" data-tab="jobs">岗位池 & AI 筛选</button>
-        <button class="tab-btn" data-tab="chats">已沟通 / 已交换 / 约面</button>
+        <button class="tab-btn" data-tab="chats">已沟通 / 已读 / 已交换 / 约面</button>
         <button class="tab-btn" data-tab="tasks">投递队列 & 日志</button>
         <button class="tab-btn" data-tab="profile">简历 / 硬筛规则 / 扩展配置</button>
       </div>
@@ -350,12 +350,30 @@
 
       <!-- Tab 2: Chats -->
       <section class="tab-panel card hidden" id="tab-chats">
+        <div class="ai-box" style="margin-top:0;margin-bottom:14px;padding:12px 14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+            <strong style="font-size:0.88rem;">🔄 自动脚本同步沟通 / 已交换 / 约面</strong>
+            <span id="chat-auto-status" style="font-size:0.8rem;color:var(--muted);">可一键后台自动滚屏全量采集，也可开启定时巡检自动更新</span>
+          </div>
+          <div class="toolbar" style="margin-bottom:0;">
+            <button class="btn ok" onclick="startAutoChatSync()">🔄 一键自动滚屏全量同步</button>
+            <label style="font-size:0.82rem;color:var(--muted);">定时自动同步：</label>
+            <select class="ipt" id="chat-poll-min" onchange="setAutoChatPoll(this.value)">
+              <option value="0">关闭</option>
+              <option value="10">每 10 分钟</option>
+              <option value="15">每 15 分钟（推荐）</option>
+              <option value="30">每 30 分钟</option>
+            </select>
+          </div>
+        </div>
+
         <div class="toolbar">
           <select class="ipt" id="chat-stage" onchange="loadChats()">
             <option value="all">全部沟通阶段</option>
             <option value="interview">已约面 / 待面试</option>
             <option value="exchanged">已交换联系 / 已发简历</option>
-            <option value="communicated">已沟通</option>
+            <option value="read">已读</option>
+            <option value="communicated">已沟通（送达）</option>
             <option value="rejected">已结束 / 不合适</option>
           </select>
           <label style="display:flex;align-items:center;gap:6px;font-size:0.86rem;">
@@ -503,7 +521,7 @@
       document.getElementById("st-queued").textContent = st.queued_tasks;
       document.getElementById("st-today").textContent = st.applied_today + " / " + st.daily_limit;
       document.getElementById("st-applied-total").textContent = "累计已投：" + st.applied_total;
-      document.getElementById("st-funnel").textContent = (st.communicated_count || 0) + " / " + (st.exchanged_count || 0) + " / " + (st.interview_count || 0);
+      document.getElementById("st-funnel").textContent = (st.communicated_count || 0) + " / " + (st.read_count || 0) + " / " + (st.exchanged_count || 0) + " / " + (st.interview_count || 0);
       document.getElementById("st-chats").textContent = "未读 " + st.unread_chats + " · 需人工 " + st.need_human_chats;
       document.getElementById("st-backend").textContent = "存储：" + st.storage_backend;
       document.getElementById("st-llm").textContent = "AI 引擎：" + (st.llm_enabled ? "外部 LLM 已启用" : "本地关键词评分");
@@ -588,6 +606,7 @@
     var STAGE_LABELS = {
       interview: ["已约面", "high"],
       exchanged: ["已交换", "info"],
+      read: ["已读", "high"],
       communicated: ["已沟通", "mid"],
       rejected: ["已结束", "low"]
     };
@@ -828,11 +847,49 @@
           searchPollTimer = null;
           refreshAll();
         }
+      } else if (ev.data.type === "CHAT_SYNC_STATUS") {
+        var cEl = document.getElementById("chat-auto-status");
+        if (cEl && ev.data.status) cEl.textContent = ev.data.status;
+        var sel = document.getElementById("chat-poll-min");
+        if (sel && typeof ev.data.intervalMin === "number") {
+          sel.value = String(ev.data.intervalMin);
+        }
+        if (!ev.data.active && chatSyncPollTimer) {
+          clearInterval(chatSyncPollTimer);
+          chatSyncPollTimer = null;
+          loadStats();
+          loadChats();
+        }
       }
     });
 
+    var chatSyncPollTimer = null;
+    function startAutoChatSync() {
+      if (!extDetected) {
+        showToast("请先在 Chrome 加载并绑定扩展");
+        return;
+      }
+      document.getElementById("chat-auto-status").textContent = "已下发全量自动同步指令，正在后台平缓滚动 BOSS 沟通页与面试页...";
+      window.postMessage({ source: "af-job-portal", type: "START_AUTO_CHAT_SYNC", maxScrolls: 8 }, location.origin);
+      clearInterval(chatSyncPollTimer);
+      chatSyncPollTimer = setInterval(function(){
+        window.postMessage({ source: "af-job-portal", type: "GET_AUTO_CHAT_STATUS" }, location.origin);
+      }, 2000);
+    }
+
+    function setAutoChatPoll(val) {
+      if (!extDetected) {
+        showToast("请先在 Chrome 加载并绑定扩展");
+        return;
+      }
+      var mins = Number(val) || 0;
+      window.postMessage({ source: "af-job-portal", type: "SET_AUTO_CHAT_POLL", intervalMin: mins }, location.origin);
+      showToast(mins > 0 ? ("已开启每 " + mins + " 分钟自动后台同步沟通") : "已关闭定时自动同步");
+    }
+
     function pingExtension() {
       window.postMessage({ source: "af-job-portal", type: "PING_EXT" }, location.origin);
+      window.postMessage({ source: "af-job-portal", type: "GET_AUTO_CHAT_STATUS" }, location.origin);
       setTimeout(updateExtUI, 600);
     }
 

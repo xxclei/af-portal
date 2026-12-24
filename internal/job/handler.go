@@ -577,12 +577,23 @@ func inferChatStage(in SyncChatInput, intent string) string {
 		return StageExchanged
 	case StageRejected:
 		return StageRejected
+	case StageRead:
+		if strings.TrimSpace(string(in.InterviewTime)) != "" {
+			return StageInterview
+		}
+		if in.ExchangedContact || in.ResumeSent {
+			return StageExchanged
+		}
+		return StageRead
 	case StageCommunicated:
 		if strings.TrimSpace(string(in.InterviewTime)) != "" {
 			return StageInterview
 		}
 		if in.ExchangedContact || in.ResumeSent {
 			return StageExchanged
+		}
+		if strings.Contains(string(in.LastMessage), "[已读]") {
+			return StageRead
 		}
 		return StageCommunicated
 	}
@@ -592,6 +603,9 @@ func inferChatStage(in SyncChatInput, intent string) string {
 	}
 	if in.ExchangedContact || in.ResumeSent || containsAny(msg, "已交换微信", "已交换电话", "同意了您的微信", "同意了您的电话", "已发送简历", "发送了附件简历") {
 		return StageExchanged
+	}
+	if strings.Contains(string(in.LastMessage), "[已读]") {
+		return StageRead
 	}
 	if intent == IntentRejected {
 		return StageRejected

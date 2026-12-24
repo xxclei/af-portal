@@ -463,6 +463,8 @@ func (m *MemoryStore) GetStats(ctx context.Context) (DashboardStats, error) {
 			st.InterviewCnt++
 		case StageExchanged:
 			st.ExchangedCnt++
+		case StageRead:
+			st.ReadCnt++
 		case StageCommunicated:
 			st.CommunicatedCnt++
 		}
@@ -928,7 +930,7 @@ func (s *MySQLStore) ListChats(ctx context.Context, stageFilter string, onlyUnre
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += ` ORDER BY FIELD(stage,'interview','exchanged','communicated','rejected'), need_human DESC, (unread_count > 0) DESC, updated_at DESC LIMIT ?`
+	q += ` ORDER BY FIELD(stage,'interview','exchanged','read','communicated','rejected'), need_human DESC, (unread_count > 0) DESC, updated_at DESC LIMIT ?`
 	args = append(args, limit)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
@@ -1139,6 +1141,7 @@ func (s *MySQLStore) GetStats(ctx context.Context) (DashboardStats, error) {
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status IN ('applied','replied','interview')`).Scan(&st.AppliedTotal)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM apply_tasks WHERE status IN ('queued','running')`).Scan(&st.QueuedTasks)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE stage = 'communicated'`).Scan(&st.CommunicatedCnt)
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE stage = 'read'`).Scan(&st.ReadCnt)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE stage = 'exchanged'`).Scan(&st.ExchangedCnt)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE stage = 'interview'`).Scan(&st.InterviewCnt)
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE unread_count > 0`).Scan(&st.UnreadChats)
@@ -1149,8 +1152,10 @@ func (s *MySQLStore) GetStats(ctx context.Context) (DashboardStats, error) {
 func stageRank(stage string) int {
 	switch stage {
 	case StageInterview:
-		return 4
+		return 5
 	case StageExchanged:
+		return 4
+	case StageRead:
 		return 3
 	case StageCommunicated:
 		return 2
