@@ -1,0 +1,186 @@
+name: Go CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'deploy/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 检查代码格式
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "以下文件需要 gofmt:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: 检查依赖文件是否整洁
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+
+      - name: 编译全部 Go 包
+        run: go build ./...
+
+      - name: 静态检查
+        run: go vet ./...
+
+      - name: 运行测试并检测数据竞争
+        run: go test -race -count=1 ./...
+
+  docker-build:
+    needs: build-and-test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [home, tool, job]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 构建验证 af-${{ matrix.service }} 镜像并预热缓存
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          tags: af-${{ matrix.service }}:ci
+          build-args: |
+            SERVICE=${{ matrix.service }}
+          cache-from: type=gha,scope=af-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=af-${{ matrix.service }}
+
+  auto-merge:
+    needs: docker-build
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event_name != 'push' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'main' &&
+      !github.event.pull_request.draft &&
+      !contains(github.event.pull_request.labels.*.name, 'no-auto-merge')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Squash 合并并删除分支
+        run: gh pr merge "$PR" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+
+      - name: 触发 main 发布流程
+        run: gh workflow run go-ci.yml --ref main
+
+  publish-images:
+    needs: build-and-test
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [home, tool, job]
+    env:
+      SSH_HOST: ${{ secrets.REGISTRY_SSH_HOST }}
+      SSH_USER: ${{ secrets.REGISTRY_SSH_USER }}
+      SSH_KEY: ${{ secrets.REGISTRY_SSH_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查发布所需 Secrets
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "::error::缺少 REGISTRY_SSH_HOST / REGISTRY_SSH_USER / REGISTRY_SSH_KEY Secrets，请先在仓库 Settings -> Secrets 中配置"
+            exit 1
+          fi
+
+      - name: 建立到私有 Registry (10.10.0.13:5000) 的 SSH 隧道
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/registry_key && chmod 600 ~/.ssh/registry_key
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/registry_key -f -N -L 5000:127.0.0.1:5000 "$SSH_USER@$SSH_HOST"
+
+      - name: 启动支持宿主机隧道的 Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: |
+            network=host
+          buildkitd-config-inline: |
+            [registry."localhost:5000"]
+              http = true
+              insecure = true
+
+      - name: 构建并推送 af-${{ matrix.service }} 镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: localhost:5000/af-${{ matrix.service }}:${{ github.sha }}
+          build-args: |
+            SERVICE=${{ matrix.service }}
+          cache-from: type=gha,scope=af-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=af-${{ matrix.service }}
+
+  gitops-bump:
+    needs: publish-images
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 回写 K8s 部署清单镜像标签（交由集群 Argo CD 自动同步）
+        run: |
+          target_sha="${GITHUB_SHA}"
+          git fetch origin main
+          git checkout -B main origin/main
+          for svc in home tool job; do
+            file="deploy/k8s/${svc}/deployment.yaml"
+            if [ -f "$file" ]; then
+              sed -i -E "s|(10\.10\.0\.13:5000/af-${svc}:)[0-9a-f]+|\1${target_sha}|g" "$file"
+            fi
+          done
+          if ! git diff --quiet deploy/k8s/; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add deploy/k8s/
+            git commit -m "chore(gitops): bump image tags to ${target_sha:0:7} [skip ci]"
+            git push origin HEAD:main
+          fi
