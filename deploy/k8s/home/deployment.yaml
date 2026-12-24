@@ -40,7 +40,7 @@ spec:
         runAsGroup: 65532
       containers:
         - name: home
-          image: 10.10.0.13:5000/af-home:0000000000000000000000000000000000000000
+          image: 10.10.0.13:5000/af-home:c532ba783977b7b7fd75e9eda9a90a1ab2ba8f66
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
