@@ -148,11 +148,48 @@
     input.ipt:focus, select.ipt:focus, textarea.ipt:focus { border-color: var(--accent); }
     textarea.ipt { width: 100%; min-height: 110px; resize: vertical; }
 
+    .job-table-wrap {
+      overflow-x: auto;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+    }
+    table.job-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.83rem;
+    }
+    table.job-table th {
+      text-align: left;
+      padding: 10px 12px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-weight: 700;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    table.job-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    table.job-table tbody tr.job-row:hover {
+      background: rgba(56, 189, 248, 0.06);
+    }
+    table.job-table tr.job-detail-row td {
+      background: var(--bg-card);
+      padding: 10px 14px;
+    }
+    .cell-company { font-weight: 800; color: var(--text); white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+    .cell-sub { font-size: 0.73rem; color: var(--muted); margin-top: 2px; }
+    .cell-title { font-weight: 700; color: var(--text-secondary); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cell-title a:hover { color: var(--accent); text-decoration: underline; }
+    .cell-actions { display: flex; gap: 5px; flex-wrap: nowrap; white-space: nowrap; }
     .job-list {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-      gap: 14px;
-      align-items: stretch;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
     .chat-grid {
       display: grid;
@@ -395,7 +432,7 @@
           <input class="ipt" id="job-min-score" type="number" min="0" max="100" placeholder="最低AI分" style="width:110px;" onchange="loadJobs()" />
           <button class="btn primary" onclick="refreshAll()">刷新数据</button>
         </div>
-        <div class="job-list" id="job-list">加载中...</div>
+        <div class="job-table-wrap" id="job-list">加载中...</div>
       </section>
 
       <!-- Tab 2: Chats -->
@@ -599,38 +636,65 @@
         box.innerHTML = '<div style="color:var(--muted);padding:16px;text-align:center;">暂无符合条件的岗位。请打开 BOSS 直聘页面并点击 Chrome 扩展同步。</div>';
         return;
       }
-      box.innerHTML = list.map(function(j){
-        var scoreCls = j.ai_score >= 75 ? "high" : (j.ai_score >= 55 ? "mid" : "low");
-        return '<div class="job-item">' +
-          '<div class="job-head-row">' +
-            '<div class="company-primary" title="' + esc(j.company) + '">' + esc(j.company || "未知公司") + '</div>' +
-            '<div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">' +
-              '<span class="badge ' + scoreCls + '">' + j.ai_score + '分</span>' +
-              '<span class="badge info">' + esc(j.status) + '</span>' +
-            '</div>' +
-          '</div>' +
-          '<div class="job-top">' +
-            '<span class="job-title">' + esc(j.title) + '</span>' +
-            '<span class="job-salary">' + esc(j.salary_text) + '</span>' +
-          '</div>' +
-          '<div class="job-meta">' +
-            (j.company_scale ? '<span>' + esc(j.company_scale) + '</span>' : '') +
-            '<span>' + esc(j.city) + (j.experience ? ' · ' + esc(j.experience) : '') + '</span>' +
-            '<span>HR：' + esc(j.hr_name) + (j.hr_active ? ' (' + esc(j.hr_active) + ')' : '') + '</span>' +
-          '</div>' +
-          '<div class="ai-box">' +
-            '<div><strong>AI：</strong>' + esc(j.ai_reason || j.filter_reason || "待评估") + '</div>' +
-            '<textarea class="greeting-edit" id="greet-' + j.id + '" placeholder="可编辑定制打招呼语...">' + esc(j.ai_greeting) + '</textarea>' +
-          '</div>' +
-          '<div class="job-actions">' +
-            '<button class="btn ok sm" onclick="queueJob(' + j.id + ')">加入待投</button>' +
-            '<button class="btn sm" onclick="rescoreJob(' + j.id + ')">重评</button>' +
-            (j.job_url ? '<a class="btn sm" href="' + esc(j.job_url) + '" target="_blank" rel="noopener">原岗 ↗</a>' : '') +
-            '<button class="btn sm" onclick="setJobStatus(' + j.id + ',\'interview\')">约面</button>' +
-            '<button class="btn danger sm" onclick="setJobStatus(' + j.id + ',\'rejected\')">忽略</button>' +
-          '</div>' +
-        '</div>';
-      }).join("");
+      var STATUS_LABELS = {
+        pending_review: "待审批",
+        queued: "待投中",
+        applied: "已投递",
+        interview: "约面",
+        filtered_out: "已淘汰",
+        rejected: "已忽略",
+        new: "新入库"
+      };
+      box.innerHTML =
+        '<table class="job-table">' +
+          '<thead><tr>' +
+            '<th>公司</th>' +
+            '<th>职位名称</th>' +
+            '<th>薪资</th>' +
+            '<th>地区 / 经验</th>' +
+            '<th>HR / 活跃</th>' +
+            '<th>评分 / 状态</th>' +
+            '<th>操作</th>' +
+          '</tr></thead>' +
+          '<tbody>' +
+          list.map(function(j){
+            var scoreCls = j.ai_score >= 75 ? "high" : (j.ai_score >= 55 ? "mid" : "low");
+            var stTxt = STATUS_LABELS[j.status] || j.status;
+            return '<tr class="job-row">' +
+              '<td><div class="cell-company" title="' + esc(j.company) + '">' + esc(j.company || "未知公司") + '</div>' +
+                (j.company_scale ? '<div class="cell-sub">' + esc(j.company_scale) + '</div>' : '') + '</td>' +
+              '<td><div class="cell-title" title="' + esc(j.title) + '">' +
+                (j.job_url ? '<a href="' + esc(j.job_url) + '" target="_blank" rel="noopener">' + esc(j.title) + ' ↗</a>' : esc(j.title)) +
+                '</div></td>' +
+              '<td><span class="job-salary">' + esc(j.salary_text || "—") + '</span></td>' +
+              '<td><div>' + esc(j.city || "—") + '</div>' + (j.experience ? '<div class="cell-sub">' + esc(j.experience) + '</div>' : '') + '</td>' +
+              '<td><div>' + esc(j.hr_name || "—") + '</div>' + (j.hr_active ? '<div class="cell-sub">' + esc(j.hr_active) + '</div>' : '') + '</td>' +
+              '<td style="white-space:nowrap;"><span class="badge ' + scoreCls + '">' + j.ai_score + '分</span> <span class="badge info">' + esc(stTxt) + '</span></td>' +
+              '<td><div class="cell-actions">' +
+                '<button class="btn ok sm" onclick="queueJob(' + j.id + ')">加入待投</button>' +
+                '<button class="btn sm" onclick="toggleJobDetail(' + j.id + ')">招呼语</button>' +
+                '<button class="btn danger sm" onclick="setJobStatus(' + j.id + ',\'rejected\')">忽略</button>' +
+              '</div></td>' +
+            '</tr>' +
+            '<tr class="job-detail-row hidden" id="job-detail-' + j.id + '">' +
+              '<td colspan="7">' +
+                '<div style="font-size:0.8rem;color:var(--muted);margin-bottom:6px;"><strong>AI 评估：</strong>' + esc(j.ai_reason || j.filter_reason || "待评估") + '</div>' +
+                '<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;">' +
+                  '<textarea class="greeting-edit" id="greet-' + j.id + '" style="flex:1;min-width:280px;margin-top:0;" placeholder="可编辑定制打招呼语...">' + esc(j.ai_greeting) + '</textarea>' +
+                  '<div style="display:flex;flex-direction:column;gap:6px;">' +
+                    '<button class="btn ok sm" onclick="queueJob(' + j.id + ')">保存招呼语并入队</button>' +
+                    '<button class="btn sm" onclick="rescoreJob(' + j.id + ')">重新评分</button>' +
+                  '</div>' +
+                '</div>' +
+              '</td>' +
+            '</tr>';
+          }).join("") +
+          '</tbody></table>';
+    }
+
+    function toggleJobDetail(id) {
+      var row = document.getElementById("job-detail-" + id);
+      if (row) row.classList.toggle("hidden");
     }
 
     async function queueJob(id) {
