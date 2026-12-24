@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1.7
-# 第一阶段：按 SERVICE 参数编译 home 或 tool 无状态 Go Web 服务
+# 第一阶段：按 SERVICE 参数编译 home / tool / job 无状态 Go Web 服务
 FROM golang:1.25-bookworm AS build
 ARG SERVICE=home
 WORKDIR /src
 
-COPY go.mod ./
+COPY go.mod go.sum ./
+RUN go mod download
+
 COPY cmd/${SERVICE}/ ./cmd/${SERVICE}/
 COPY internal/ ./internal/
 

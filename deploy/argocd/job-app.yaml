@@ -1,0 +1,21 @@
+# Argo CD GitOps 应用声明：持续同步 BOSS 求职助手看板至 job Namespace
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: job-assistant
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/xxclei/af-portal.git
+    targetRevision: main
+    path: deploy/k8s/job
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: job
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

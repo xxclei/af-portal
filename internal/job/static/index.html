@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>af 求职助手 · BOSS 直聘云端看板</title>
+  <script>
+    (function(){
+      var saved = localStorage.getItem("af-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --bg-elev: rgba(17, 24, 39, 0.86);
+      --bg-card: rgba(20, 29, 47, 0.9);
+      --bg-soft: rgba(30, 41, 59, 0.72);
+      --input-bg: #070b14;
+      --text: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --muted: #94a3b8;
+      --border: rgba(148, 163, 184, 0.17);
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.15);
+      --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.15);
+      --err: #f87171;
+      --err-soft: rgba(248, 113, 113, 0.16);
+      --shadow: 0 18px 36px rgba(0, 0, 0, 0.28);
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elev: rgba(255, 255, 255, 0.9);
+      --bg-card: #ffffff;
+      --bg-soft: #f1f5f9;
+      --input-bg: #f8fafc;
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --muted: #64748b;
+      --border: rgba(15, 23, 42, 0.11);
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.11);
+      --ok: #16a34a;
+      --ok-soft: rgba(22, 163, 74, 0.12);
+      --warn: #d97706;
+      --warn-soft: rgba(217, 119, 6, 0.12);
+      --err: #dc2626;
+      --err-soft: rgba(220, 38, 38, 0.11);
+      --shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% 8%, var(--accent-soft), transparent 34%),
+        radial-gradient(circle at 88% 12%, var(--ok-soft), transparent 34%),
+        var(--bg);
+      display: flex;
+      flex-direction: column;
+      line-height: 1.55;
+    }
+    a { color: inherit; text-decoration: none; }
+    button, input, textarea, select { font-family: inherit; color: inherit; }
+    .hidden { display: none !important; }
+
+    .nav-wrap {
+      position: sticky; top: 0; z-index: 50;
+      backdrop-filter: blur(14px);
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      max-width: 1240px; margin: 0 auto; padding: 13px 22px;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 11px; font-weight: 800; }
+    .avatar {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #22c55e 0%, #0ea5e9 100%);
+      color: #06131f; display: grid; place-items: center; font-weight: 900;
+    }
+    .brand-sub { display: block; font-size: 0.72rem; color: var(--muted); font-weight: 500; }
+    .nav-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .nav-link { padding: 7px 12px; border-radius: 9px; font-size: 0.86rem; font-weight: 600; color: var(--muted); }
+    .nav-link:hover, .nav-link.active { color: var(--text); background: var(--bg-soft); }
+
+    .btn {
+      border: 1px solid var(--border); background: var(--bg-soft); color: var(--text);
+      padding: 7px 13px; border-radius: 9px; font-size: 0.84rem; font-weight: 600; cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .btn.primary { background: var(--accent); color: #06131f; border-color: transparent; }
+    .btn.ok { background: var(--ok); color: #052e16; border-color: transparent; }
+    .btn.danger { background: var(--err-soft); color: var(--err); border-color: rgba(248, 113, 113, 0.35); }
+    .btn.sm { padding: 4px 10px; font-size: 0.78rem; }
+
+    main { max-width: 1240px; width: 100%; margin: 0 auto; padding: 24px 22px 56px; flex: 1; }
+
+    /* Auth Gate */
+    .auth-card {
+      max-width: 420px; margin: 72px auto; padding: 28px;
+      border-radius: 20px; background: var(--bg-card); border: 1px solid var(--border); box-shadow: var(--shadow);
+    }
+    .auth-card h2 { margin-bottom: 8px; }
+    .auth-card p { font-size: 0.86rem; color: var(--muted); margin-bottom: 18px; }
+
+    /* Banner */
+    .circuit-banner {
+      padding: 14px 18px; border-radius: 14px; margin-bottom: 18px;
+      background: var(--err-soft); border: 1px solid rgba(248, 113, 113, 0.45);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; margin-bottom: 20px;
+    }
+    .stat-card {
+      padding: 16px 18px; border-radius: 15px; background: var(--bg-card);
+      border: 1px solid var(--border); box-shadow: var(--shadow);
+    }
+    .stat-card .k { font-size: 0.76rem; color: var(--muted); }
+    .stat-card .v { font-size: 1.5rem; font-weight: 800; margin-top: 4px; }
+    .stat-card .sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 9px 16px; border-radius: 11px; border: 1px solid var(--border);
+      background: var(--bg-card); font-size: 0.88rem; font-weight: 700; cursor: pointer; color: var(--muted);
+    }
+    .tab-btn.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 20px; box-shadow: var(--shadow); margin-bottom: 16px;
+    }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    input.ipt, select.ipt, textarea.ipt {
+      background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 12px; font-size: 0.86rem; outline: none;
+    }
+    input.ipt:focus, select.ipt:focus, textarea.ipt:focus { border-color: var(--accent); }
+    textarea.ipt { width: 100%; min-height: 110px; resize: vertical; }
+
+    .job-list { display: flex; flex-direction: column; gap: 12px; }
+    .job-item {
+      padding: 16px 18px; border-radius: 14px; background: var(--bg-soft); border: 1px solid var(--border);
+    }
+    .job-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .job-title { font-size: 1.04rem; font-weight: 800; }
+    .job-salary { color: var(--warn); font-weight: 800; margin-left: 8px; }
+    .job-meta { font-size: 0.8rem; color: var(--muted); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .badge {
+      display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+      background: var(--bg-card); border: 1px solid var(--border);
+    }
+    .badge.high { color: var(--ok); background: var(--ok-soft); border-color: rgba(34, 197, 94, 0.35); }
+    .badge.mid { color: var(--warn); background: var(--warn-soft); }
+    .badge.low { color: var(--err); background: var(--err-soft); }
+    .badge.info { color: var(--accent); background: var(--accent-soft); }
+
+    .ai-box {
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: var(--bg-card); border: 1px solid var(--border); font-size: 0.84rem;
+    }
+    .greeting-edit {
+      width: 100%; margin-top: 8px; background: var(--input-bg); border: 1px solid var(--border);
+      border-radius: 9px; padding: 8px 10px; font-size: 0.83rem; min-height: 54px; resize: vertical;
+    }
+    .job-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .field label { display: block; font-size: 0.8rem; color: var(--muted); font-weight: 600; margin-bottom: 5px; }
+    .field input.ipt { width: 100%; }
+
+    .toast {
+      position: fixed; right: 22px; bottom: 22px; z-index: 100;
+      background: #0f172a; color: #f8fafc; border: 1px solid var(--accent);
+      padding: 10px 16px; border-radius: 10px; font-size: 0.84rem;
+      opacity: 0; transform: translateY(8px); pointer-events: none; transition: all 0.18s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    footer { border-top: 1px solid var(--border); padding: 16px 22px; text-align: center; font-size: 0.78rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="nav-wrap">
+    <header class="nav">
+      <a class="brand" href="/job">
+        <span class="avatar">J</span>
+        <span>
+          <span>af 求职助手</span>
+          <span class="brand-sub">Namespace: job · 本机采集 + 云端 AI 筛岗看板</span>
+        </span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="/">首页博客</a>
+        <a class="nav-link" href="/games">游戏中心</a>
+        <a class="nav-link" href="/tool">常用工具箱</a>
+        <a class="nav-link active" href="/job">求职助手</a>
+        <button class="btn sm" id="theme-toggle" type="button">主题</button>
+        <button class="btn sm hidden" id="btn-logout" type="button" onclick="logout()">退出</button>
+      </nav>
+    </header>
+  </div>
+
+  <main>
+    <!-- 登录框 -->
+    <section id="view-login" class="auth-card hidden">
+      <h2>管理员验证</h2>
+      <p>求职看板包含个人简历、岗位与 HR 沟通记录，请输入管理员口令进入。</p>
+      <div class="field" style="margin-bottom:14px;">
+        <label>管理口令</label>
+        <input class="ipt" id="login-pwd" type="password" placeholder="输入 JOB_ADMIN_PASSWORD" onkeydown="if(event.key==='Enter')login()" />
+      </div>
+      <button class="btn primary" style="width:100%;" onclick="login()">登录看板</button>
+    </section>
+
+    <!-- 主看板 -->
+    <section id="view-app" class="hidden">
+      <div id="circuit-banner" class="circuit-banner hidden">
+        <div>
+          <strong>⚠ 风控熔断已触发，自动投递队列已暂停</strong>
+          <div id="circuit-reason" style="font-size:0.84rem;margin-top:2px;"></div>
+        </div>
+        <button class="btn ok" onclick="resetCircuit()">我已手动处理验证 · 解除熔断</button>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card"><div class="k">岗位库总数</div><div class="v" id="st-total">0</div><div class="sub" id="st-backend">存储：-</div></div>
+        <div class="stat-card"><div class="k">待审批候选岗</div><div class="v" id="st-pending">0</div><div class="sub" id="st-llm">AI 引擎：-</div></div>
+        <div class="stat-card"><div class="k">待投递队列</div><div class="v" id="st-queued">0</div><div class="sub">由本机扩展低频执行</div></div>
+        <div class="stat-card"><div class="k">今日投递配额</div><div class="v" id="st-today">0 / 30</div><div class="sub" id="st-applied-total">累计已投：0</div></div>
+        <div class="stat-card"><div class="k">已沟通 / 已交换 / 约面</div><div class="v" id="st-funnel">0 / 0 / 0</div><div class="sub" id="st-chats">未读 0 · 需人工 0</div></div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="jobs">岗位池 & AI 筛选</button>
+        <button class="tab-btn" data-tab="chats">已沟通 / 已交换 / 约面</button>
+        <button class="tab-btn" data-tab="tasks">投递队列 & 日志</button>
+        <button class="tab-btn" data-tab="profile">简历 / 硬筛规则 / 扩展配置</button>
+      </div>
+
+      <!-- Tab 1: Jobs -->
+      <section class="tab-panel card" id="tab-jobs">
+        <div class="toolbar">
+          <select class="ipt" id="job-status" onchange="loadJobs()">
+            <option value="all">全部状态</option>
+            <option value="pending_review" selected>待审批 (推荐)</option>
+            <option value="queued">已入投递队列</option>
+            <option value="applied">已投递</option>
+            <option value="interview">面试中</option>
+            <option value="filtered_out">硬规则淘汰</option>
+            <option value="rejected">已归档/放弃</option>
+          </select>
+          <input class="ipt" id="job-q" placeholder="搜索职位/公司/城市/技术栈..." oninput="debounceLoadJobs()" style="min-width:220px;flex:1;" />
+          <input class="ipt" id="job-min-score" type="number" min="0" max="100" placeholder="最低AI分" style="width:110px;" onchange="loadJobs()" />
+          <button class="btn primary" onclick="refreshAll()">刷新数据</button>
+        </div>
+        <div class="job-list" id="job-list">加载中...</div>
+      </section>
+
+      <!-- Tab 2: Chats -->
+      <section class="tab-panel card hidden" id="tab-chats">
+        <div class="toolbar">
+          <select class="ipt" id="chat-stage" onchange="loadChats()">
+            <option value="all">全部沟通阶段</option>
+            <option value="interview">已约面 / 待面试</option>
+            <option value="exchanged">已交换联系 / 已发简历</option>
+            <option value="communicated">已沟通</option>
+            <option value="rejected">已结束 / 不合适</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:0.86rem;">
+            <input type="checkbox" id="chat-only-unread" onchange="loadChats()" /> 仅看未读消息
+          </label>
+          <button class="btn primary" onclick="loadChats()">刷新进度</button>
+        </div>
+        <div class="job-list" id="chat-list">加载中...</div>
+      </section>
+
+      <!-- Tab 3: Tasks -->
+      <section class="tab-panel card hidden" id="tab-tasks">
+        <div class="toolbar">
+          <button class="btn primary" onclick="loadTasks()">刷新队列</button>
+          <button class="btn danger" onclick="tripCircuitManual()">手动紧急熔断暂停</button>
+          <span style="font-size:0.82rem;color:var(--muted);">提示：本机 Chrome 扩展启动执行后，会按设定的随机间隔逐条领取 queued 任务。</span>
+        </div>
+        <div class="job-list" id="task-list">加载中...</div>
+      </section>
+
+      <!-- Tab 4: Profile -->
+      <section class="tab-panel card hidden" id="tab-profile">
+        <h3 style="margin-bottom:14px;">个人简历、过滤规则与安全限速</h3>
+        <div class="field" style="margin-bottom:14px;">
+          <label>我的简历（Markdown，用于 AI 匹配打分与定制招呼语）</label>
+          <textarea class="ipt" id="pf-resume" style="min-height:170px;"></textarea>
+        </div>
+        <div class="form-grid">
+          <div class="field"><label>目标核心关键词（逗号分隔）</label><input class="ipt" id="pf-target" /></div>
+          <div class="field"><label>硬排除关键词（外包/驻场等）</label><input class="ipt" id="pf-exclude" /></div>
+          <div class="field"><label>黑名单公司（逗号分隔）</label><input class="ipt" id="pf-blacklist" /></div>
+          <div class="field"><label>期望最低月薪上限（K，0不限）</label><input class="ipt" id="pf-min-sal" type="number" min="0" /></div>
+          <div class="field"><label>每日投递硬上限（建议 ≤ 40）</label><input class="ipt" id="pf-limit" type="number" min="1" max="150" /></div>
+          <div class="field"><label>自动入队分数线（0=全人工勾选）</label><input class="ipt" id="pf-auto-score" type="number" min="0" max="100" /></div>
+          <div class="field"><label>最小投递间隔（秒）</label><input class="ipt" id="pf-min-delay" type="number" min="5" /></div>
+          <div class="field"><label>最大投递间隔（秒）</label><input class="ipt" id="pf-max-delay" type="number" min="10" /></div>
+        </div>
+        <div class="field" style="margin-bottom:14px;">
+          <label><input type="checkbox" id="pf-active-hr" /> 自动过滤长期不活跃 HR（半年前/月前活跃）</label>
+        </div>
+        <div class="field" style="margin-bottom:16px;">
+          <label>默认招呼语回退模板（支持 {{title}} / {{company}}）</label>
+          <textarea class="ipt" id="pf-greeting" style="min-height:76px;"></textarea>
+        </div>
+        <button class="btn primary" onclick="saveProfile()">保存配置</button>
+
+        <div class="ai-box" style="margin-top:20px;">
+          <strong>Chrome 扩展接入说明：</strong>
+          <div style="margin-top:6px;color:var(--muted);font-size:0.83rem;">
+            1. 在 Chrome 打开 <code>chrome://extensions</code>，开启「开发者模式」，点击「加载已解压的扩展程序」，选择仓库中的 <code>extension/boss-companion</code>。<br/>
+            2. 点击扩展图标，填入本看板地址（例如 <code id="origin-hint"></code>）和你的 <code>JOB_API_TOKEN</code>。<br/>
+            3. 打开 BOSS 直聘网页并保持正常登录，点「同步本页岗位」「同步沟通」或「开始低频执行待投队列」即可；BOSS Cookie 绝不上传云端。
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer>af 求职助手 · Go 1.25 + MySQL 8 + 本机 Chrome 扩展协同架构</footer>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function(){
+      var btn = document.getElementById("theme-toggle");
+      function cur() { return document.documentElement.getAttribute("data-theme") || "dark"; }
+      function sync() { btn.textContent = cur() === "light" ? "🌙 暗色" : "☀️ 浅色"; }
+      sync();
+      btn.addEventListener("click", function(){
+        var next = cur() === "light" ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", next);
+        localStorage.setItem("af-theme", next);
+        sync();
+      });
+    })();
+
+    document.getElementById("origin-hint").textContent = location.origin;
+
+    var toastTimer = null;
+    function showToast(msg) {
+      var el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2200);
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    async function api(path, opts) {
+      var res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, opts || {}));
+      if (res.status === 401) {
+        showLogin();
+        throw new Error("unauthorized");
+      }
+      var data = await res.json().catch(function(){ return {}; });
+      if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+      return data;
+    }
+
+    function showLogin() {
+      document.getElementById("view-login").classList.remove("hidden");
+      document.getElementById("view-app").classList.add("hidden");
+      document.getElementById("btn-logout").classList.add("hidden");
+    }
+    function showApp(authRequired) {
+      document.getElementById("view-login").classList.add("hidden");
+      document.getElementById("view-app").classList.remove("hidden");
+      document.getElementById("btn-logout").classList.toggle("hidden", !authRequired);
+    }
+
+    async function login() {
+      var pwd = document.getElementById("login-pwd").value;
+      try {
+        await api("/job/api/auth/login", { method: "POST", body: JSON.stringify({ password: pwd }) });
+        showApp(true);
+        refreshAll();
+      } catch (e) {
+        showToast("登录失败：" + e.message);
+      }
+    }
+    async function logout() {
+      await fetch("/job/api/auth/logout", { method: "POST" });
+      showLogin();
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        document.querySelectorAll(".tab-btn").forEach(function(b){ b.classList.remove("active"); });
+        document.querySelectorAll(".tab-panel").forEach(function(p){ p.classList.add("hidden"); });
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.remove("hidden");
+        if (btn.dataset.tab === "jobs") loadJobs();
+        if (btn.dataset.tab === "chats") loadChats();
+        if (btn.dataset.tab === "tasks") loadTasks();
+        if (btn.dataset.tab === "profile") loadProfile();
+      });
+    });
+
+    async function loadStats() {
+      var st = await api("/job/api/stats");
+      document.getElementById("st-total").textContent = st.total_jobs;
+      document.getElementById("st-pending").textContent = st.pending_review;
+      document.getElementById("st-queued").textContent = st.queued_tasks;
+      document.getElementById("st-today").textContent = st.applied_today + " / " + st.daily_limit;
+      document.getElementById("st-applied-total").textContent = "累计已投：" + st.applied_total;
+      document.getElementById("st-funnel").textContent = (st.communicated_count || 0) + " / " + (st.exchanged_count || 0) + " / " + (st.interview_count || 0);
+      document.getElementById("st-chats").textContent = "未读 " + st.unread_chats + " · 需人工 " + st.need_human_chats;
+      document.getElementById("st-backend").textContent = "存储：" + st.storage_backend;
+      document.getElementById("st-llm").textContent = "AI 引擎：" + (st.llm_enabled ? "外部 LLM 已启用" : "本地关键词评分");
+      var banner = document.getElementById("circuit-banner");
+      if (st.circuit && st.circuit.open) {
+        banner.classList.remove("hidden");
+        document.getElementById("circuit-reason").textContent = st.circuit.reason || "检测到异常验证";
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
+
+    var searchTimer = null;
+    function debounceLoadJobs() {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadJobs, 250);
+    }
+
+    async function loadJobs() {
+      var status = document.getElementById("job-status").value;
+      var q = encodeURIComponent(document.getElementById("job-q").value.trim());
+      var minScore = document.getElementById("job-min-score").value || "0";
+      var data = await api("/job/api/jobs?status=" + status + "&q=" + q + "&min_score=" + minScore);
+      var box = document.getElementById("job-list");
+      var list = data.jobs || [];
+      if (!list.length) {
+        box.innerHTML = '<div style="color:var(--muted);padding:16px;text-align:center;">暂无符合条件的岗位。请打开 BOSS 直聘页面并点击 Chrome 扩展同步。</div>';
+        return;
+      }
+      box.innerHTML = list.map(function(j){
+        var scoreCls = j.ai_score >= 75 ? "high" : (j.ai_score >= 55 ? "mid" : "low");
+        return '<div class="job-item">' +
+          '<div class="job-top">' +
+            '<div>' +
+              '<span class="job-title">' + esc(j.title) + '</span>' +
+              '<span class="job-salary">' + esc(j.salary_text) + '</span>' +
+              '<div class="job-meta">' +
+                '<span>' + esc(j.company) + (j.company_scale ? ' · ' + esc(j.company_scale) : '') + '</span>' +
+                '<span>' + esc(j.city) + ' · ' + esc(j.experience) + '</span>' +
+                '<span>HR：' + esc(j.hr_name) + ' ' + esc(j.hr_title) + (j.hr_active ? ' (' + esc(j.hr_active) + ')' : '') + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div style="display:flex;gap:6px;align-items:center;">' +
+              '<span class="badge ' + scoreCls + '">匹配 ' + j.ai_score + ' 分</span>' +
+              '<span class="badge info">' + esc(j.status) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="ai-box">' +
+            '<div><strong>AI 评估：</strong>' + esc(j.ai_reason || j.filter_reason || "待评估") + '</div>' +
+            '<textarea class="greeting-edit" id="greet-' + j.id + '" placeholder="可编辑定制打招呼语...">' + esc(j.ai_greeting) + '</textarea>' +
+          '</div>' +
+          '<div class="job-actions">' +
+            '<button class="btn ok sm" onclick="queueJob(' + j.id + ')">加入待投队列</button>' +
+            '<button class="btn sm" onclick="rescoreJob(' + j.id + ')">重新评分</button>' +
+            (j.job_url ? '<a class="btn sm" href="' + esc(j.job_url) + '" target="_blank" rel="noopener">打开原岗位 ↗</a>' : '') +
+            '<button class="btn sm" onclick="setJobStatus(' + j.id + ',\'interview\')">标记面试</button>' +
+            '<button class="btn danger sm" onclick="setJobStatus(' + j.id + ',\'rejected\')">忽略</button>' +
+          '</div>' +
+        '</div>';
+      }).join("");
+    }
+
+    async function queueJob(id) {
+      var greeting = (document.getElementById("greet-" + id) || {}).value || "";
+      await api("/job/api/jobs/" + id + "/queue", { method: "POST", body: JSON.stringify({ greeting: greeting }) });
+      showToast("已加入本机受控投递队列");
+      refreshAll();
+    }
+    async function rescoreJob(id) {
+      showToast("正在重新评估...");
+      await api("/job/api/jobs/" + id + "/rescore", { method: "POST" });
+      showToast("评估完成");
+      loadJobs();
+    }
+    async function setJobStatus(id, status) {
+      await api("/job/api/jobs/" + id + "/status", { method: "POST", body: JSON.stringify({ status: status }) });
+      showToast("状态已更新");
+      refreshAll();
+    }
+
+    var STAGE_LABELS = {
+      interview: ["已约面", "high"],
+      exchanged: ["已交换", "info"],
+      communicated: ["已沟通", "mid"],
+      rejected: ["已结束", "low"]
+    };
+
+    async function loadChats() {
+      var stage = document.getElementById("chat-stage").value;
+      var unread = document.getElementById("chat-only-unread").checked ? "1" : "0";
+      var data = await api("/job/api/chats?stage=" + encodeURIComponent(stage) + "&unread=" + unread);
+      var box = document.getElementById("chat-list");
+      var list = data.chats || [];
+      if (!list.length) {
+        box.innerHTML = '<div style="color:var(--muted);padding:16px;text-align:center;">暂无该阶段的同步记录。请在 BOSS 网页的「沟通」或「面试」页点击扩展同步。</div>';
+        return;
+      }
+      box.innerHTML = list.map(function(c){
+        var stInfo = STAGE_LABELS[c.stage] || [c.stage || "已沟通", "mid"];
+        var stageBadge = '<span class="badge ' + stInfo[1] + '">' + stInfo[0] + '</span>';
+        var extraBadges = "";
+        if (c.exchanged_contact) extraBadges += '<span class="badge info">已交换微信/电话</span>';
+        if (c.resume_sent) extraBadges += '<span class="badge info">已发简历</span>';
+        if (c.interview_time) extraBadges += '<span class="badge high">面试：' + esc(c.interview_time) + '</span>';
+        var intentBadge = c.need_human ? '<span class="badge low">需人工处理 · ' + esc(c.intent) + '</span>' : '';
+        return '<div class="job-item">' +
+          '<div class="job-top">' +
+            '<div><strong>' + esc(c.company) + ' · ' + esc(c.job_title) + (c.salary_text ? ' <span class="job-salary">' + esc(c.salary_text) + '</span>' : '') + '</strong>' +
+            '<div class="job-meta"><span>HR：' + esc(c.hr_name) + ' ' + esc(c.hr_title) + '</span>' + (c.city ? '<span>' + esc(c.city) + '</span>' : '') + '<span>' + esc(c.last_time_text) + '</span></div></div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + stageBadge + extraBadges + (c.unread_count > 0 ? '<span class="badge high">未读 ' + c.unread_count + '</span>' : '') + intentBadge + '</div>' +
+          '</div>' +
+          '<div class="ai-box">' +
+            '<div><strong>最新消息（' + esc(c.last_sender) + '）：</strong>' + esc(c.last_message) + '</div>' +
+            (c.suggested_reply ? '<div style="margin-top:6px;color:var(--muted);"><strong>建议回复草稿：</strong>' + esc(c.suggested_reply) + '</div>' : '') +
+          '</div>' +
+          (c.job_url ? '<div class="job-actions"><a class="btn sm" href="' + esc(c.job_url) + '" target="_blank" rel="noopener">打开岗位详情 ↗</a></div>' : '') +
+        '</div>';
+      }).join("");
+    }
+
+    async function loadTasks() {
+      var data = await api("/job/api/tasks");
+      var box = document.getElementById("task-list");
+      var list = data.tasks || [];
+      if (!list.length) {
+        box.innerHTML = '<div style="color:var(--muted);padding:16px;text-align:center;">暂无投递任务。请先在「岗位池」勾选高分岗位入队。</div>';
+        return;
+      }
+      box.innerHTML = list.map(function(t){
+        var cls = t.status === "success" ? "high" : (t.status === "queued" || t.status === "running" ? "info" : "low");
+        return '<div class="job-item">' +
+          '<div class="job-top">' +
+            '<div><strong>#' + t.id + ' ' + esc(t.company) + ' · ' + esc(t.job_title) + '</strong>' +
+            '<div class="job-meta"><span>招呼语：' + esc(t.greeting) + '</span></div></div>' +
+            '<span class="badge ' + cls + '">' + esc(t.status) + '</span>' +
+          '</div>' +
+          (t.result_note ? '<div style="margin-top:6px;font-size:0.8rem;color:var(--muted);">执行备注：' + esc(t.result_note) + '</div>' : '') +
+        '</div>';
+      }).join("");
+    }
+
+    async function loadProfile() {
+      var p = await api("/job/api/profile");
+      document.getElementById("pf-resume").value = p.resume_md || "";
+      document.getElementById("pf-target").value = p.target_keywords || "";
+      document.getElementById("pf-exclude").value = p.exclude_keywords || "";
+      document.getElementById("pf-blacklist").value = p.blacklist_company || "";
+      document.getElementById("pf-min-sal").value = p.min_salary_k || 0;
+      document.getElementById("pf-limit").value = p.daily_apply_limit || 30;
+      document.getElementById("pf-auto-score").value = p.auto_queue_score || 0;
+      document.getElementById("pf-min-delay").value = p.min_delay_sec || 15;
+      document.getElementById("pf-max-delay").value = p.max_delay_sec || 35;
+      document.getElementById("pf-active-hr").checked = !!p.require_active_hr;
+      document.getElementById("pf-greeting").value = p.greeting_template || "";
+    }
+
+    async function saveProfile() {
+      var payload = {
+        resume_md: document.getElementById("pf-resume").value,
+        target_keywords: document.getElementById("pf-target").value,
+        exclude_keywords: document.getElementById("pf-exclude").value,
+        blacklist_company: document.getElementById("pf-blacklist").value,
+        min_salary_k: Number(document.getElementById("pf-min-sal").value) || 0,
+        daily_apply_limit: Number(document.getElementById("pf-limit").value) || 30,
+        auto_queue_score: Number(document.getElementById("pf-auto-score").value) || 0,
+        min_delay_sec: Number(document.getElementById("pf-min-delay").value) || 15,
+        max_delay_sec: Number(document.getElementById("pf-max-delay").value) || 35,
+        require_active_hr: document.getElementById("pf-active-hr").checked,
+        greeting_template: document.getElementById("pf-greeting").value
+      };
+      await api("/job/api/profile", { method: "PUT", body: JSON.stringify(payload) });
+      showToast("简历与风控规则已保存");
+      loadStats();
+    }
+
+    async function tripCircuitManual() {
+      await api("/job/api/circuit/trip", { method: "POST", body: JSON.stringify({ reason: "管理员在看板手动暂停投递" }) });
+      showToast("已触发熔断暂停");
+      loadStats();
+    }
+    async function resetCircuit() {
+      await api("/job/api/circuit/reset", { method: "POST" });
+      showToast("熔断已解除，扩展可恢复领取任务");
+      loadStats();
+    }
+
+    async function refreshAll() {
+      await loadStats();
+      await loadJobs();
+    }
+
+    (async function init(){
+      var st = await fetch("/job/api/auth/status").then(function(r){ return r.json(); });
+      if (st.authenticated) {
+        showApp(st.auth_required);
+        refreshAll();
+      } else {
+        showLogin();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,389 @@
+// 运行在隔离世界（ISOLATED world）：
+// 1. 接收 page-hook.js 捕获的官方只读结构化数据（岗位列表/详情 + 已沟通/已交换/约面会话）；
+// 2. 结合 DOM 兜底解析，支持一键同步到云端 Go 看板；
+// 3. 在严格风控熔断保护下，执行单条经人工审批的打招呼任务（遇验证码立即熔断，不绕过任何验证）。
+
+const cachedJobs = new Map();
+const cachedChats = new Map();
+
+// ---------- 1. 监听页面主世界传来的结构化响应 ----------
+window.addEventListener("message", (event) => {
+  if (event.origin !== "https://www.zhipin.com") return;
+  const msg = event.data;
+  if (!msg || msg.source !== "af-boss-hook" || !msg.data) return;
+
+  const url = msg.url || "";
+  const zp = msg.data.zpData || msg.data;
+  if (!zp || typeof zp !== "object") return;
+
+  // 岗位列表（搜索页 / 推荐页）
+  const jobArr = zp.jobList || zp.result || (Array.isArray(zp) ? zp : null);
+  if ((url.includes("joblist") || url.includes("recommend/job/list")) && Array.isArray(jobArr)) {
+    jobArr.forEach(ingestJobObject);
+  }
+
+  // 岗位详情（补充完整 JD 描述）
+  if (url.includes("job/detail") && zp.jobInfo) {
+    const ji = zp.jobInfo;
+    const bi = zp.bossInfo || {};
+    const br = zp.brandComInfo || {};
+    ingestJobObject({
+      encryptJobId: ji.encryptId,
+      jobName: ji.jobName,
+      salaryDesc: ji.salaryDesc,
+      cityName: ji.locationName,
+      jobExperience: ji.experienceName,
+      jobDegree: ji.degreeName,
+      brandName: br.brandName,
+      brandScaleName: br.scaleName,
+      bossName: bi.name,
+      bossTitle: bi.title,
+      bossActiveTimeDesc: bi.activeTimeDesc,
+      postDescription: ji.postDescription,
+      skills: ji.showSkills
+    });
+  }
+
+  // 沟通列表（已沟通 / 已交换）
+  if (url.includes("getGeekFriendList") || url.includes("geekFilterByLabel")) {
+    const list = zp.result || zp.friendList || [];
+    if (Array.isArray(list)) list.forEach(ingestChatObject);
+  }
+
+  // 面试列表（已约面）
+  if (url.includes("interview/list")) {
+    const list = zp.interviewList || zp.result || [];
+    if (Array.isArray(list)) list.forEach(ingestInterviewObject);
+  }
+});
+
+function ingestJobObject(raw) {
+  if (!raw || typeof raw !== "object") return;
+  const extId = String(raw.encryptJobId || raw.encryptId || raw.jobId || "").trim();
+  if (!extId) return;
+  const prev = cachedJobs.get(extId) || {};
+  const skills = Array.isArray(raw.skills) ? raw.skills.join(",") : (Array.isArray(raw.jobLabels) ? raw.jobLabels.join(",") : "");
+  const merged = {
+    external_id: extId,
+    title: raw.jobName || prev.title || "",
+    company: raw.brandName || prev.company || "",
+    company_scale: raw.brandScaleName || prev.company_scale || "",
+    salary_text: raw.salaryDesc || prev.salary_text || "",
+    city: raw.cityName || prev.city || "",
+    experience: raw.jobExperience || prev.experience || "",
+    degree: raw.jobDegree || prev.degree || "",
+    hr_name: raw.bossName || prev.hr_name || "",
+    hr_title: raw.bossTitle || prev.hr_title || "",
+    hr_active: raw.bossActiveTimeDesc || (raw.bossOnline ? "在线" : "") || prev.hr_active || "",
+    job_url: `https://www.zhipin.com/job_detail/${extId}.html`,
+    description: raw.postDescription || prev.description || "",
+    tags: skills || prev.tags || "",
+    already_chatted: Boolean(raw.contact || raw.isChatted || prev.already_chatted)
+  };
+  cachedJobs.set(extId, merged);
+}
+
+function ingestChatObject(raw) {
+  if (!raw || typeof raw !== "object") return;
+  const key = String(raw.encryptBossId || raw.securityId || raw.friendId || raw.uid || "").trim();
+  if (!key) return;
+  const prev = cachedChats.get(key) || {};
+
+  const lastMsg = String(raw.lastText || raw.lastMsg || raw.lastMessage || prev.last_message || "").trim();
+  const hasWechatOrPhone = Boolean(
+    raw.bothExchange || raw.wechatExchange || raw.phoneExchange ||
+    raw.hasWechat || raw.hasPhone || raw.isExchange ||
+    /已交换微信|已交换电话|同意了.*微信|同意了.*电话/.test(lastMsg)
+  );
+  const resumeSent = Boolean(raw.resumeSent || raw.hasSendResume || /已发送.*简历|附件简历/.test(lastMsg));
+  const hasInterview = Boolean(raw.hasInterview || raw.interviewId || /面试邀请|已接受面试|待面试/.test(lastMsg));
+
+  let stage = prev.stage || "communicated";
+  if (hasInterview) stage = "interview";
+  else if (hasWechatOrPhone || resumeSent) stage = "exchanged";
+  else if (raw.relationType === 4 || /不太合适|已结束/.test(lastMsg)) stage = "rejected";
+
+  const jobId = String(raw.encryptJobId || prev.job_external_id || "");
+  cachedChats.set(key, {
+    thread_key: key,
+    job_external_id: jobId,
+    job_title: raw.jobName || prev.job_title || "",
+    company: raw.brandName || raw.companyName || prev.company || "",
+    salary_text: raw.salaryDesc || prev.salary_text || "",
+    city: raw.cityName || prev.city || "",
+    job_url: jobId ? `https://www.zhipin.com/job_detail/${jobId}.html` : (prev.job_url || ""),
+    hr_name: raw.name || raw.bossName || prev.hr_name || "",
+    hr_title: raw.title || raw.bossTitle || prev.hr_title || "",
+    stage: stage,
+    exchanged_contact: hasWechatOrPhone || Boolean(prev.exchanged_contact),
+    resume_sent: resumeSent || Boolean(prev.resume_sent),
+    interview_time: raw.interviewTime || prev.interview_time || "",
+    last_message: lastMsg,
+    last_sender: raw.lastIsSelf ? "me" : (lastMsg ? "hr" : (prev.last_sender || "unknown")),
+    unread_count: Number(raw.unreadMsgCount || raw.unreadCount || 0),
+    last_time_text: raw.lastTS || raw.updateTime || raw.lastMsgTime || prev.last_time_text || ""
+  });
+}
+
+function ingestInterviewObject(raw) {
+  if (!raw || typeof raw !== "object") return;
+  const key = String(raw.encryptBossId || raw.interviewId || raw.encryptJobId || "").trim();
+  if (!key) return;
+  const prev = cachedChats.get(key) || {};
+  const jobId = String(raw.encryptJobId || prev.job_external_id || "");
+  cachedChats.set(key, {
+    thread_key: key,
+    job_external_id: jobId,
+    job_title: raw.jobName || prev.job_title || "",
+    company: raw.brandName || raw.companyName || prev.company || "",
+    salary_text: raw.salaryDesc || prev.salary_text || "",
+    city: raw.cityName || prev.city || "",
+    job_url: jobId ? `https://www.zhipin.com/job_detail/${jobId}.html` : (prev.job_url || ""),
+    hr_name: raw.bossName || prev.hr_name || "",
+    hr_title: raw.bossTitle || prev.hr_title || "",
+    stage: "interview",
+    exchanged_contact: true,
+    resume_sent: true,
+    interview_time: String(raw.startTimeDesc || raw.interviewTime || raw.timeDesc || "已约面试"),
+    last_message: raw.address ? `面试地点/方式：${raw.address}` : (prev.last_message || "已收到面试安排"),
+    last_sender: "hr",
+    unread_count: prev.unread_count || 0,
+    last_time_text: raw.startTimeDesc || prev.last_time_text || ""
+  });
+}
+
+// ---------- 2. DOM 兜底提取（确保打开已加载页面也能立刻抓取） ----------
+function scrapeJobsFromDOM() {
+  const results = [];
+  // 职位卡片（兼容搜索页、推荐页）
+  const cards = document.querySelectorAll(".job-card-wrapper, .job-card-box, li.job-card-left");
+  cards.forEach((card) => {
+    const link = card.querySelector('a[href*="/job_detail/"]');
+    const href = link ? link.href : "";
+    const m = href.match(/\/job_detail\/([^./?]+)/);
+    const extId = m ? m[1] : "";
+    const title = (card.querySelector(".job-name, .job-title")?.textContent || "").trim();
+    const company = (card.querySelector(".company-name, .boss-name")?.textContent || "").trim();
+    const salary = (card.querySelector(".salary, .job-salary")?.textContent || "").trim();
+    const city = (card.querySelector(".job-area, .company-location")?.textContent || "").trim();
+    const hrText = (card.querySelector(".info-public, .boss-info")?.textContent || "").trim();
+    const cardText = card.textContent || "";
+    const alreadyChatted = cardText.includes("继续沟通");
+    if (!title && !extId) return;
+    results.push({
+      external_id: extId,
+      title,
+      company,
+      salary_text: salary,
+      city,
+      hr_name: hrText,
+      job_url: href || (extId ? `https://www.zhipin.com/job_detail/${extId}.html` : ""),
+      already_chatted: alreadyChatted
+    });
+  });
+
+  // 详情页右侧/主面板 JD 补充
+  const detailMatch = location.pathname.match(/\/job_detail\/([^./?]+)/);
+  if (detailMatch) {
+    const extId = detailMatch[1];
+    const desc = (document.querySelector(".job-sec-text, .job-detail-section")?.textContent || "").trim();
+    const title = (document.querySelector(".name h1, .job-banner .name")?.textContent || "").trim();
+    const salary = (document.querySelector(".salary")?.textContent || "").trim();
+    const company = (document.querySelector(".company-info a, .sider-company .company-info")?.textContent || "").trim();
+    const active = (document.querySelector(".boss-active-time")?.textContent || "").trim();
+    const alreadyChatted = (document.querySelector(".btn-startchat")?.textContent || "").includes("继续沟通");
+    if (title || desc) {
+      results.push({
+        external_id: extId,
+        title,
+        company,
+        salary_text: salary,
+        hr_active: active,
+        job_url: location.href,
+        description: desc,
+        already_chatted: alreadyChatted
+      });
+    }
+  }
+  return results;
+}
+
+function scrapeChatsFromDOM() {
+  const results = [];
+  // 1) 沟通页面左侧好友列表项
+  const items = document.querySelectorAll(".friend-content, .geek-item, li[role='listitem']");
+  items.forEach((el) => {
+    const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+    if (!text || text.length < 3) return;
+    const hrName = (el.querySelector(".name-text, .friend-name, .name")?.textContent || "").trim();
+    const company = (el.querySelector(".company-name, .brand-name, .name-box span:nth-child(2)")?.textContent || "").trim();
+    const lastMsg = (el.querySelector(".last-msg-text, .msg-text, .text")?.textContent || "").trim();
+    const timeText = (el.querySelector(".time, .time-text")?.textContent || "").trim();
+    const unreadEl = el.querySelector(".notice-badge, .unread-num, .badge");
+    const unread = unreadEl ? (parseInt(unreadEl.textContent, 10) || 1) : 0;
+
+    let stage = "communicated";
+    let exchanged = false;
+    let resumeSent = false;
+    let interviewTime = "";
+    if (/约面|面试|待面试/.test(text)) {
+      stage = "interview";
+      interviewTime = timeText || "待确认";
+    } else if (/已交换|微信|电话|手机号|已发简历|附件简历/.test(text)) {
+      stage = "exchanged";
+      exchanged = /已交换|微信|电话|手机号/.test(text);
+      resumeSent = /简历/.test(text);
+    } else if (/不合适|已结束/.test(text)) {
+      stage = "rejected";
+    }
+
+    if (!hrName && !company && !lastMsg) return;
+    results.push({
+      thread_key: "",
+      company: company || hrName,
+      hr_name: hrName,
+      stage,
+      exchanged_contact: exchanged,
+      resume_sent: resumeSent,
+      interview_time: interviewTime,
+      last_message: lastMsg || text.slice(0, 80),
+      last_sender: /\[已读\]|\[送达\]/.test(text) ? "me" : "hr",
+      unread_count: unread,
+      last_time_text: timeText
+    });
+  });
+
+  // 2) 面试/沟通过/感兴趣列表页卡片（如 /web/geek/recommend 或 /web/geek/interview）
+  const interviewCards = document.querySelectorAll(".interview-item, .interview-card");
+  interviewCards.forEach((card) => {
+    const text = (card.textContent || "").replace(/\s+/g, " ").trim();
+    if (!text) return;
+    const title = (card.querySelector(".job-name, .position-name")?.textContent || "").trim();
+    const company = (card.querySelector(".company-name, .brand-name")?.textContent || "").trim();
+    const timeDesc = (card.querySelector(".interview-time, .time")?.textContent || "").trim();
+    results.push({
+      thread_key: "",
+      job_title: title,
+      company: company || "面试记录",
+      stage: "interview",
+      exchanged_contact: true,
+      resume_sent: true,
+      interview_time: timeDesc || "已约面试",
+      last_message: text.slice(0, 140),
+      last_sender: "hr",
+      unread_count: 0,
+      last_time_text: timeDesc
+    });
+  });
+
+  return results;
+}
+
+// ---------- 3. 风控与验证码哨兵（遇到验证立刻中止并报告，绝不绕过） ----------
+function detectRiskOrCaptcha() {
+  const url = location.href.toLowerCase();
+  if (url.includes("verify-slider") || url.includes("safe/verify") || url.includes("security-check")) {
+    return "页面跳转至安全验证/滑块校验页：" + location.pathname;
+  }
+  const bodyText = (document.body && document.body.innerText) || "";
+  const riskKeywords = ["请完成安全验证", "向右滑动完成拼图", "账号存在异常", "今日沟通已达上限", "操作过于频繁"];
+  for (const kw of riskKeywords) {
+    if (bodyText.includes(kw)) {
+      return "页面检测到风控或验证提示：" + kw;
+    }
+  }
+  return "";
+}
+
+// ---------- 4. 响应 popup / background 指令 ----------
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (!msg || !msg.type) return;
+
+  if (msg.type === "COLLECT_JOBS") {
+    const risk = detectRiskOrCaptcha();
+    if (risk) {
+      sendResponse({ ok: false, risk });
+      return;
+    }
+    const merged = new Map(cachedJobs);
+    scrapeJobsFromDOM().forEach((j) => {
+      const k = j.external_id || `${j.company}|${j.title}`;
+      const old = merged.get(k) || {};
+      merged.set(k, Object.assign({}, old, j, {
+        description: (j.description && j.description.length > (old.description || "").length) ? j.description : (old.description || j.description || "")
+      }));
+    });
+    sendResponse({ ok: true, jobs: Array.from(merged.values()) });
+    return;
+  }
+
+  if (msg.type === "COLLECT_CHATS") {
+    const risk = detectRiskOrCaptcha();
+    if (risk) {
+      sendResponse({ ok: false, risk });
+      return;
+    }
+    const list = Array.from(cachedChats.values());
+    const domList = scrapeChatsFromDOM();
+    // 优先结构化缓存，若为空或补充 DOM 中额外项则合并
+    const seen = new Set(list.map((c) => `${c.company}|${c.hr_name}`));
+    domList.forEach((c) => {
+      const sig = `${c.company}|${c.hr_name}`;
+      if (!seen.has(sig)) list.push(c);
+    });
+    sendResponse({ ok: true, chats: list });
+    return;
+  }
+
+  if (msg.type === "EXECUTE_APPLY") {
+    executeSingleApply(msg.task).then(sendResponse);
+    return true; // 异步响应
+  }
+});
+
+async function executeSingleApply(task) {
+  const risk = detectRiskOrCaptcha();
+  if (risk) {
+    return { status: "risk_paused", note: risk };
+  }
+  const btn = document.querySelector(".btn-startchat, a.btn-startchat");
+  if (!btn) {
+    return { status: "failed", note: "未找到「立即沟通」按钮（页面可能未加载完成或岗位已下线）" };
+  }
+  const btnText = (btn.textContent || "").trim();
+  if (btnText.includes("继续沟通")) {
+    return { status: "skipped", note: "页面显示「继续沟通」，跳过防重复投递" };
+  }
+
+  btn.click();
+  await sleep(2200);
+
+  const riskAfter = detectRiskOrCaptcha();
+  if (riskAfter) {
+    return { status: "risk_paused", note: riskAfter };
+  }
+
+  // 如果弹出快捷对话框且有定制招呼语，填入并发送
+  if (task && task.greeting) {
+    const input = document.querySelector(".chat-input, textarea.input-area, #chat-input");
+    const sendBtn = document.querySelector(".btn-send, button.send-btn");
+    if (input && sendBtn) {
+      input.focus();
+      if ("value" in input) {
+        input.value = task.greeting;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      } else {
+        input.textContent = task.greeting;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await sleep(800);
+      sendBtn.click();
+      return { status: "success", note: "已点击立即沟通并发送定制招呼语" };
+    }
+  }
+  return { status: "success", note: "已点击立即沟通（使用 BOSS 默认开场白）" };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

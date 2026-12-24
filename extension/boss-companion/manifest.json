@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "af BOSS直聘求职伴侣",
+  "version": "0.1.0",
+  "description": "只读同步 BOSS 直聘岗位、已沟通/已交换/约面进度到云端看板，并在风控熔断保护下低频执行已审批投递队列。",
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://www.zhipin.com/*",
+    "http://47.108.56.177/*",
+    "https://47.108.56.177/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "af BOSS求职伴侣"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.zhipin.com/*"],
+      "js": ["page-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.zhipin.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "world": "ISOLATED"
+    }
+  ]
+}

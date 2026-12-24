@@ -1,0 +1,160 @@
+package job
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestJobSyncScoreQueueAndCircuitBreaker(t *testing.T) {
+	store := NewMemoryStore()
+	h := NewHandler(store, Config{
+		AdminPassword: "secret-password",
+		APIToken:      "ext-token-123",
+	})
+	mux := http.NewServeMux()
+	h.Register(mux)
+
+	// 1. 未认证请求被 401 拒绝
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/job/api/stats", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without auth, got %d", rec.Code)
+	}
+
+	// 2. 通过 X-API-Token 同步岗位（含一个命中外包排除词 + 一个高匹配 Go/K8s + 一个已沟通过）
+	syncPayload := `{
+		"jobs": [
+			{"external_id":"j1","title":"Go 云原生后端工程师","company":"星辰科技","salary_text":"25-40K","city":"杭州","hr_name":"张女士","hr_active":"刚刚活跃","job_url":"https://www.zhipin.com/job_detail/j1.html","description":"负责 Go 与 Kubernetes 分布式服务端开发"},
+			{"external_id":"j2","title":"Java 驻场外包开发","company":"某某人力外包","salary_text":"15-20K","city":"杭州","hr_active":"今日活跃"},
+			{"external_id":"j3","title":"高级 Golang 工程师","company":"云图","salary_text":"28-45K","already_chatted":true}
+		]
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/job/api/sync/jobs", bytes.NewBufferString(syncPayload))
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync jobs expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 检查待审批岗只有 j1（j2 被硬筛淘汰，j3 已沟通过）
+	req = httptest.NewRequest(http.MethodGet, "/job/api/jobs?status=pending_review", nil)
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var listResp struct {
+		Jobs []Job `json:"jobs"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(listResp.Jobs) != 1 || listResp.Jobs[0].ExternalID != "j1" || listResp.Jobs[0].AIScore < 70 {
+		t.Fatalf("unexpected pending jobs: %+v", listResp.Jobs)
+	}
+	j1ID := listResp.Jobs[0].ID
+
+	// 3. 同步「已沟通 / 已交换 / 约面」沟通进度
+	chatPayload := `{
+		"chats": [
+			{"thread_key":"c1","company":"星辰科技","job_title":"Go 工程师","hr_name":"张女士","last_message":"已交换微信，发份简历看看","last_sender":"hr","exchanged_contact":true,"unread_count":1},
+			{"thread_key":"c2","company":"云图","job_title":"K8s 开发","hr_name":"李先生","last_message":"周四下午2点视频一面方便吗？","last_sender":"hr","interview_time":"12-26 14:00","unread_count":2},
+			{"thread_key":"c3","company":"普通公司","job_title":"后端","hr_name":"王女士","last_message":"您好，已打招呼","last_sender":"me","unread_count":0}
+		]
+	}`
+	req = httptest.NewRequest(http.MethodPost, "/job/api/sync/chats", bytes.NewBufferString(chatPayload))
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync chats failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 核验漏斗统计：1 已沟通 / 1 已交换 / 1 已约面
+	req = httptest.NewRequest(http.MethodGet, "/job/api/stats", nil)
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var st DashboardStats
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.CommunicatedCnt != 1 || st.ExchangedCnt != 1 || st.InterviewCnt != 1 || st.NeedHumanChats != 2 {
+		t.Fatalf("unexpected funnel stats: %+v", st)
+	}
+
+	// 4. 人工入队 -> 扩展领取 -> 模拟遇到验证码触发 risk_paused -> 熔断器自动打开阻断后续领取
+	req = httptest.NewRequest(http.MethodPost, "/job/api/jobs/1/queue", bytes.NewBufferString(`{"greeting":"定制开场白"}`))
+	if j1ID != 1 {
+		t.Fatalf("expected j1ID=1, got %d", j1ID)
+	}
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("queue failed: %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/job/api/tasks/claim", nil)
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var claimResp struct {
+		Task *ApplyTask `json:"task"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &claimResp)
+	if claimResp.Task == nil || claimResp.Task.Greeting != "定制开场白" {
+		t.Fatalf("expected claimed task, got %+v", claimResp)
+	}
+
+	// 上报遇到滑块验证 -> 应自动打开熔断器并将任务恢复为 queued
+	req = httptest.NewRequest(http.MethodPost, "/job/api/tasks/1/report", bytes.NewBufferString(`{"status":"risk_paused","note":"检测到滑块验证弹窗"}`))
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("report risk_paused failed: %d", rec.Code)
+	}
+
+	// 再次领取应被 circuit_open 拦住
+	req = httptest.NewRequest(http.MethodPost, "/job/api/tasks/claim", nil)
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var blockedResp struct {
+		Blocked string `json:"blocked"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &blockedResp)
+	if blockedResp.Blocked != "circuit_open" {
+		t.Fatalf("expected circuit_open block, got %+v", blockedResp)
+	}
+
+	// 人工解除熔断后可重新领取并成功汇报
+	req = httptest.NewRequest(http.MethodPost, "/job/api/circuit/reset", nil)
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reset circuit failed: %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/job/api/tasks/claim", nil)
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	claimResp.Task = nil
+	_ = json.Unmarshal(rec.Body.Bytes(), &claimResp)
+	if claimResp.Task == nil {
+		t.Fatalf("expected task re-claimable after circuit reset")
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/job/api/tasks/1/report", bytes.NewBufferString(`{"status":"success","note":"已打招呼"}`))
+	req.Header.Set("X-API-Token", "ext-token-123")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("report success failed: %d", rec.Code)
+	}
+}

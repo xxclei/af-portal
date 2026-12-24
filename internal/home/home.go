@@ -105,6 +105,17 @@ func New() (*Handler, error) {
 			Accent:      "cyan",
 			Features:    []string{"8 款高频工具合一", "浏览器本地计算", "独立 Namespace 隔离"},
 		},
+		{
+			ID:          "job",
+			Badge:       "NS: job · 本机采集 + AI 筛岗",
+			Namespace:   "job",
+			Title:       "BOSS 求职助手",
+			Description: "配合本机 Chrome 扩展只读同步岗位与已沟通/已交换/约面进度，由云端 Go + MySQL + LLM 完成简历匹配打分与受控低频投递队列。",
+			Href:        "/job",
+			ActionText:  "进入求职看板",
+			Accent:      "cyan",
+			Features:    []string{"已沟通/已交换/约面追踪", "AI 匹配与招呼语", "风控自动熔断"},
+		},
 	}
 
 	return &Handler{

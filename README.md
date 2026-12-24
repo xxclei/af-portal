@@ -1,6 +1,6 @@
 # af-portal
 
-af 的云原生个人主页（`home`）与常用工具箱（`tool`）——由单一仓库托管、通过双 Kubernetes Namespace 与双 Argo CD Application 独立部署的无状态 Go 1.25 Web 服务。
+af 的云原生个人主页（`home`）、常用工具箱（`tool`）与 BOSS 直聘求职助手（`job`）——由单一仓库托管、通过多 Kubernetes Namespace 与独立 Argo CD Application 隔离部署的 Go 1.25 Web 服务，并附带本机 Chrome 扩展 `extension/boss-companion`。
 
 ## 集群拓扑与路由规划
 
@@ -8,37 +8,44 @@ af 的云原生个人主页（`home`）与常用工具箱（`tool`）——由�
 
 | Namespace | 服务 | 路径前缀 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `home` | `home` | `/` | af 的个人博客主页（含 `/games` 与 `/tool` 模块入口卡片、内嵌 Markdown 文章与 `/api/posts`） |
-| `tool` | `tool` | `/tool`（`/tools` 301 跳转） | af 常用工具箱（JSON、Base64/URL、时间戳、UUID/密码/SHA-256、正则、Diff、JWT、颜色转换） |
+| `home` | `home` | `/` | af 的个人博客主页（含 `/games`、`/tool`、`/job` 模块入口卡片与内嵌 Markdown 文章） |
+| `tool` | `tool` | `/tool`（`/tools` 301 跳转） | af 常用工具箱（8 款本地零延迟开发工具） |
+| `job` | `job` | `/job` | BOSS 直聘求职助手云端看板（MySQL 持久化、已沟通/已交换/约面追踪、AI 简历打分、受控投递队列与风控熔断） |
 | `game` | 见 `distributed-game-server` | `/games` `/play` `/login` `/ws` ... | 原分布式联机游戏平台 |
 
 ## 本地运行与测试
 
 ```bash
-# 运行全部单元测试（含竞态检测）
-go test -race ./...
+# 运行全部单元测试
+go test -v -count=1 ./...
 
-# 本地启动个人博客主页（默认 http://127.0.0.1:8080）
+# 1. 本地启动个人博客主页 (http://127.0.0.1:8080)
 go run ./cmd/home
 
-# 本地启动常用工具箱（默认 http://127.0.0.1:8081/tool）
+# 2. 本地启动常用工具箱 (http://127.0.0.1:8081/tool)
 go run ./cmd/tool
+
+# 3. 本地启动求职助手看板 (http://127.0.0.1:8082/job，未配 MYSQL_DSN 时自动使用内存模式)
+go run ./cmd/job
 ```
 
-## 新增博客文章
+## 本机 Chrome 扩展使用（BOSS 直聘采集 + 受控投递）
 
-在 `internal/home/content/posts/` 下新增 `.md` 文件（顶部带 `title / slug / date / summary / tags / pinned` frontmatter），推送至 `main` 后 CI/CD 将自动构建镜像并由 Argo CD 滚动上线。
+1. 在 Chrome 打开 `chrome://extensions`，打开右上角「开发者模式」；
+2. 点击「加载已解压的扩展程序」，选择本仓库下的 `extension/boss-companion` 目录；
+3. 点击浏览器右上角扩展图标，填入云端看板地址（如 `http://47.108.56.177` 或本地 `http://127.0.0.1:8082`）与 `JOB_API_TOKEN`；
+4. 在已正常登录的 BOSS 直聘网页上：
+   - 浏览推荐/搜索岗位页 → 点 **「同步本页岗位/JD」**；
+   - 打开「沟通」或「面试」页 → 点 **「同步沟通/交换/约面」**；
+   - 在云端 `/job` 看板查看 AI 打分并勾选心仪岗位加入队列 → 点 **「执行已审批投递队列」**（随机 15–35 秒低频执行，遇滑块/验证码立刻熔断暂停交由人工处理，绝不绕过验证，BOSS Cookie 永不上传云端）。
 
-## 首次上线到集群（一次性操作）
+## 集群首次上线步骤
 
-1. 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 中配置与游戏仓库相同的三个 Secret：
-   - `REGISTRY_SSH_HOST`
-   - `REGISTRY_SSH_USER`
-   - `REGISTRY_SSH_KEY`
-2. 在 GitHub Actions 手动运行一次 **Go CI**（`Run workflow`），将 `af-home` 与 `af-tool` 镜像推入 `10.10.0.13:5000` 并自动回写 `deploy/k8s/*/deployment.yaml` 的镜像标签。
-3. 在控制节点 `k8s-a` 注册两个 Argo CD Application：
+1. 确保 GitHub 仓库已配置 `REGISTRY_SSH_HOST` / `REGISTRY_SSH_USER` / `REGISTRY_SSH_KEY` Secrets，推送 `.github/workflows/go-ci.yml` 触发 `af-home` / `af-tool` / `af-job` 镜像推送与 `gitops-bump`。
+2. 在 `k8s-4` MySQL 创建 `af_job` 数据库与最小权限用户，并在 `k8s-a` 创建 `job` Namespace 下的 Secret `job-secret`（包含 `MYSQL_DSN`、`JOB_ADMIN_PASSWORD`、`JOB_API_TOKEN`，可选 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` / `NOTIFY_WEBHOOK_URL`）。
+3. 在 `k8s-a` 注册三个 Argo CD Application：
    ```bash
    kubectl apply -f deploy/argocd/home-app.yaml
    kubectl apply -f deploy/argocd/tool-app.yaml
+   kubectl apply -f deploy/argocd/job-app.yaml
    ```
-4. 确保 `distributed-game-server` 已合并根路径让出改动（`game-gateway` 不再占用兜底 `/`、游戏门户走 `/games`），避免与 `home-gateway` 的 `/` 冲突。

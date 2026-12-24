@@ -1,0 +1,144 @@
+# job BOSS直聘求职助手云端看板与 AI 筛岗服务（独立 Namespace: job）
+# 所有敏感凭据（MySQL DSN、管理口令、扩展 API Token、LLM Key、Webhook）均从集群内 Secret `job-secret` 注入，不入 Git。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: job
+  namespace: job
+  labels:
+    app: job
+spec:
+  replicas: 2
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: job
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: job
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 20
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: job
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: job
+          image: 10.10.0.13:5000/af-job:0000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: metrics
+              containerPort: 9090
+          env:
+            - name: LISTEN_ADDR
+              value: ":8080"
+            - name: METRICS_ADDR
+              value: ":9090"
+            - name: DRAIN_DELAY
+              value: "3s"
+            - name: MYSQL_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: job-secret
+                  key: MYSQL_DSN
+            - name: JOB_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: job-secret
+                  key: JOB_ADMIN_PASSWORD
+            - name: JOB_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: job-secret
+                  key: JOB_API_TOKEN
+            - name: JOB_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: job-secret
+                  key: JOB_SESSION_SECRET
+                  optional: true
+            - name: LLM_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: job-secret
+                  key: LLM_BASE_URL
+                  optional: true
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: job-secret
+                  key: LLM_API_KEY
+                  optional: true
+            - name: LLM_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: job-secret
+                  key: LLM_MODEL
+                  optional: true
+            - name: NOTIFY_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: job-secret
+                  key: NOTIFY_WEBHOOK_URL
+                  optional: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 300m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: job
+  namespace: job
+  labels:
+    app: job
+spec:
+  type: ClusterIP
+  selector:
+    app: job
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

@@ -1,0 +1,20 @@
+# BOSS直聘求职助手公网入口：独占 /job 前缀，允许扩展批量同步较大 JSON 负载
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: job-gateway
+  namespace: job
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "2m"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /job
+            pathType: Prefix
+            backend:
+              service:
+                name: job
+                port:
+                  number: 80
