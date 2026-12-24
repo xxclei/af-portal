@@ -23,12 +23,13 @@ let followupStatus = "空闲";
 if (chrome.alarms && chrome.alarms.onAlarm) {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm && alarm.name === CHAT_POLL_ALARM) {
+      if (followupActive) return; // 正在执行追问发消息时跳过本轮定时同步，避免刷新沟通页打断发送
       runAutoChatSync({ maxScrolls: 3, trigger: "定时自动巡检" });
     }
   });
   chrome.storage.local.get(["autoChatPollMin"], (d) => {
     const mins = Number(d && d.autoChatPollMin) || 0;
-    if (mins >= 5) {
+    if (mins >= 1) {
       chrome.alarms.create(CHAT_POLL_ALARM, { periodInMinutes: mins });
     }
   });
@@ -240,11 +241,11 @@ async function handleMessage(msg) {
       await chrome.storage.local.set({ autoChatPollMin: mins });
       if (chrome.alarms) {
         await chrome.alarms.clear(CHAT_POLL_ALARM);
-        if (mins >= 5) {
+        if (mins >= 1) {
           chrome.alarms.create(CHAT_POLL_ALARM, { periodInMinutes: mins });
         }
       }
-      if (mins >= 5) {
+      if (mins >= 1) {
         chatSyncStatus = `已开启每 ${mins} 分钟自动同步沟通与约面进度`;
       } else {
         chatSyncStatus = "已关闭定时自动同步";

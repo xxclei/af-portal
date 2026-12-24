@@ -499,6 +499,8 @@
             <label style="font-size:0.82rem;color:var(--muted);">定时自动同步：</label>
             <select class="ipt" id="chat-poll-min" onchange="setAutoChatPoll(this.value)">
               <option value="0">关闭</option>
+              <option value="1">每 1 分钟</option>
+              <option value="5">每 5 分钟</option>
               <option value="10">每 10 分钟</option>
               <option value="15">每 15 分钟（推荐）</option>
               <option value="30">每 30 分钟</option>
@@ -1051,7 +1053,7 @@
     }
 
     // ---------- Chrome 扩展探测与一键绑定 ----------
-    var EXPECTED_EXT_VERSION = "0.3.11";
+    var EXPECTED_EXT_VERSION = "0.3.12";
     var extDetected = false;
     var extVersion = "";
     var extBoundOrigin = "";
@@ -1112,7 +1114,7 @@
           applyChatPollUI(ev.data.intervalMin);
         } else {
           var savedMin = Number(localStorage.getItem("af-chat-poll-min") || "0") || 0;
-          if (savedMin >= 5) {
+          if (savedMin >= 1) {
             window.postMessage({ source: "af-job-portal", type: "SET_AUTO_CHAT_POLL", intervalMin: savedMin }, location.origin);
           }
         }
