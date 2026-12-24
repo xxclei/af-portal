@@ -4,6 +4,18 @@
 let runnerActive = false;
 let runnerStatus = "空闲";
 
+let searchActive = false;
+let searchStatus = "空闲";
+let searchTotalSynced = 0;
+
+const BOSS_CITY_CODES = {
+  "全国": "100010000", "北京": "101010100", "上海": "101020100", "广州": "101280100",
+  "深圳": "101280600", "杭州": "101210100", "成都": "101270100", "南京": "101190100",
+  "武汉": "101200100", "西安": "101110100", "苏州": "101190400", "重庆": "101040100",
+  "天津": "101030100", "长沙": "101250100", "郑州": "101180100", "合肥": "101220100",
+  "厦门": "101230200", "青岛": "101120200", "大连": "101070200"
+};
+
 async function getConfig() {
   const data = await chrome.storage.local.get(["serverUrl", "apiToken"]);
   return {
@@ -114,8 +126,117 @@ async function handleMessage(msg) {
     case "GET_RUNNER_STATUS": {
       return { ok: true, runnerActive, runnerStatus };
     }
+    case "START_SEARCH_SYNC": {
+      if (searchActive) {
+        return { ok: true, active: searchActive, status: searchStatus, totalSynced: searchTotalSynced };
+      }
+      let cityName = String(msg.cityName || "").trim();
+      let cityCode = String(msg.cityCode || "").trim();
+      let keywords = Array.isArray(msg.keywords) ? msg.keywords.map((s) => String(s).trim()).filter(Boolean) : [];
+      let maxPages = Math.min(5, Math.max(1, Number(msg.maxPages) || 2));
+
+      // 如果从弹窗触发且未传参，则自动拉取云端看板保存的地区与关键词配置
+      if (keywords.length === 0) {
+        const pf = await callBackend("/job/api/profile");
+        cityName = cityName || pf.search_city || "成都";
+        maxPages = Math.min(5, Math.max(1, Number(pf.search_pages) || 2));
+        keywords = String(pf.target_keywords || "")
+          .replace(/，/g, ",")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+      if (!cityName) cityName = "成都";
+      if (!cityCode) cityCode = BOSS_CITY_CODES[cityName] || "100010000";
+      if (keywords.length === 0) throw new Error("未配置岗位关键词，请先在看板填入关键词");
+
+      searchActive = true;
+      searchTotalSynced = 0;
+      searchStatus = `已启动搜索：${cityName} · ${keywords.join(" / ")}（每词最多 ${maxPages} 页）`;
+      runSearchSyncLoop({ cityName, cityCode, keywords, maxPages });
+      return { ok: true, active: searchActive, status: searchStatus, totalSynced: searchTotalSynced };
+    }
+    case "STOP_SEARCH_SYNC": {
+      searchActive = false;
+      searchStatus = `已手动停止搜索（累计同步 ${searchTotalSynced} 个岗位）`;
+      return { ok: true, active: false, status: searchStatus, totalSynced: searchTotalSynced };
+    }
+    case "GET_SEARCH_STATUS": {
+      return { ok: true, active: searchActive, status: searchStatus, totalSynced: searchTotalSynced };
+    }
     default:
       return { ok: false, error: "unknown_message" };
+  }
+}
+
+async function runSearchSyncLoop({ cityName, cityCode, keywords, maxPages }) {
+  let tabId = null;
+  try {
+    // 优先复用已打开的 BOSS 职位标签页，否则在后台安静新开一个（不抢用户当前焦点）
+    const existing = await chrome.tabs.query({ url: "https://www.zhipin.com/web/geek/job*" });
+    if (existing.length > 0) {
+      tabId = existing[0].id;
+    } else {
+      const created = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/job", active: false });
+      tabId = created.id;
+    }
+
+    for (let kIdx = 0; kIdx < keywords.length && searchActive; kIdx++) {
+      const kw = keywords[kIdx];
+      for (let page = 1; page <= maxPages && searchActive; page++) {
+        searchStatus = `正在搜索 ${cityName} ·「${kw}」(${kIdx + 1}/${keywords.length}) 第 ${page}/${maxPages} 页 · 累计同步 ${searchTotalSynced} 岗`;
+        const targetUrl = `https://www.zhipin.com/web/geek/job?query=${encodeURIComponent(kw)}&city=${encodeURIComponent(cityCode)}&page=${page}`;
+        await chrome.tabs.update(tabId, { url: targetUrl });
+        await waitTabComplete(tabId, 20000);
+        // 等待 BOSS SPA 异步拉取职位列表并渲染完成
+        await sleep(4500);
+        if (!searchActive) break;
+
+        let collected = null;
+        try {
+          collected = await chrome.tabs.sendMessage(tabId, { type: "COLLECT_JOBS" });
+        } catch (err) {
+          // 页面可能仍在加载，稍等一次重试
+          await sleep(2500);
+          collected = await chrome.tabs.sendMessage(tabId, { type: "COLLECT_JOBS" });
+        }
+
+        if (!collected || !collected.ok) {
+          if (collected && collected.risk) {
+            searchStatus = `⚠ 搜索暂停（触发安全验证）：${collected.risk}，请切换到 BOSS 标签页手动完成验证`;
+            await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+            await callBackend("/job/api/circuit/trip", "POST", { reason: collected.risk }).catch(() => {});
+            searchActive = false;
+            return;
+          }
+          break;
+        }
+
+        const jobs = collected.jobs || [];
+        if (jobs.length === 0) {
+          // 该关键词本页已无更多结果，跳到下一个关键词
+          break;
+        }
+
+        const res = await callBackend("/job/api/sync/jobs", "POST", { jobs });
+        searchTotalSynced += Number(res.received || jobs.length);
+        searchStatus = `✓ ${cityName} ·「${kw}」第 ${page} 页同步完成（新增 ${res.inserted} / 更新 ${res.updated}）· 累计 ${searchTotalSynced} 岗`;
+
+        // 礼貌随机间隔 3~6 秒，避免高频翻页风控
+        const waitSec = 3 + Math.floor(Math.random() * 4);
+        for (let s = 0; s < waitSec && searchActive; s++) {
+          await sleep(1000);
+        }
+      }
+    }
+
+    if (searchActive) {
+      searchStatus = `✓ 全部搜索同步完成（${cityName} · ${keywords.join("/")}，累计同步 ${searchTotalSynced} 岗）`;
+    }
+  } catch (err) {
+    searchStatus = `搜索中断：${err.message || String(err)}`;
+  } finally {
+    searchActive = false;
   }
 }
 

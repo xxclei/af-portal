@@ -516,6 +516,8 @@ func (s *MySQLStore) migrate(ctx context.Context) error {
 		`CREATE TABLE IF NOT EXISTS user_profile (
 			id TINYINT PRIMARY KEY,
 			resume_md MEDIUMTEXT NOT NULL,
+			search_city VARCHAR(64) NOT NULL DEFAULT '成都',
+			search_pages INT NOT NULL DEFAULT 2,
 			target_keywords VARCHAR(512) NOT NULL DEFAULT '',
 			exclude_keywords VARCHAR(512) NOT NULL DEFAULT '',
 			blacklist_company VARCHAR(512) NOT NULL DEFAULT '',
@@ -616,13 +618,31 @@ func (s *MySQLStore) migrate(ctx context.Context) error {
 		}
 	}
 
+	// 平滑补列（兼容已建好的旧 user_profile 表）
+	for _, col := range []struct {
+		name string
+		ddl  string
+	}{
+		{"search_city", "ALTER TABLE user_profile ADD COLUMN search_city VARCHAR(64) NOT NULL DEFAULT '成都' AFTER resume_md"},
+		{"search_pages", "ALTER TABLE user_profile ADD COLUMN search_pages INT NOT NULL DEFAULT 2 AFTER search_city"},
+	} {
+		var cnt int
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_profile' AND COLUMN_NAME = ?`,
+			col.name).Scan(&cnt); err == nil && cnt == 0 {
+			if _, err := s.db.ExecContext(ctx, col.ddl); err != nil {
+				return fmt.Errorf("add column %s: %w", col.name, err)
+			}
+		}
+	}
+
 	// 确保存在 id=1 默认配置行
 	def := DefaultProfile()
 	_, err := s.db.ExecContext(ctx,
 		`INSERT IGNORE INTO user_profile
-		(id, resume_md, target_keywords, exclude_keywords, blacklist_company, min_salary_k, require_active_hr, auto_queue_score, daily_apply_limit, min_delay_sec, max_delay_sec, greeting_template)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		def.ResumeMD, def.TargetKeywords, def.ExcludeKeywords, def.BlacklistCompany,
+		(id, resume_md, search_city, search_pages, target_keywords, exclude_keywords, blacklist_company, min_salary_k, require_active_hr, auto_queue_score, daily_apply_limit, min_delay_sec, max_delay_sec, greeting_template)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		def.ResumeMD, def.SearchCity, def.SearchPages, def.TargetKeywords, def.ExcludeKeywords, def.BlacklistCompany,
 		def.MinSalaryK, def.RequireActiveHR, def.AutoQueueScore, def.DailyApplyLimit,
 		def.MinDelaySec, def.MaxDelaySec, def.GreetingTemplate,
 	)
@@ -632,31 +652,47 @@ func (s *MySQLStore) migrate(ctx context.Context) error {
 func (s *MySQLStore) GetProfile(ctx context.Context) (Profile, error) {
 	var p Profile
 	err := s.db.QueryRowContext(ctx,
-		`SELECT resume_md, target_keywords, exclude_keywords, blacklist_company, min_salary_k,
+		`SELECT resume_md, search_city, search_pages, target_keywords, exclude_keywords, blacklist_company, min_salary_k,
 		        require_active_hr, auto_queue_score, daily_apply_limit, min_delay_sec, max_delay_sec,
 		        greeting_template, updated_at
 		 FROM user_profile WHERE id = 1`).
-		Scan(&p.ResumeMD, &p.TargetKeywords, &p.ExcludeKeywords, &p.BlacklistCompany, &p.MinSalaryK,
+		Scan(&p.ResumeMD, &p.SearchCity, &p.SearchPages, &p.TargetKeywords, &p.ExcludeKeywords, &p.BlacklistCompany, &p.MinSalaryK,
 			&p.RequireActiveHR, &p.AutoQueueScore, &p.DailyApplyLimit, &p.MinDelaySec, &p.MaxDelaySec,
 			&p.GreetingTemplate, &p.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DefaultProfile(), nil
 	}
+	if p.SearchCity == "" {
+		p.SearchCity = "成都"
+	}
+	if p.SearchPages <= 0 {
+		p.SearchPages = 2
+	}
 	return p, err
 }
 
 func (s *MySQLStore) SaveProfile(ctx context.Context, p Profile) error {
+	if strings.TrimSpace(p.SearchCity) == "" {
+		p.SearchCity = "成都"
+	}
+	if p.SearchPages <= 0 {
+		p.SearchPages = 2
+	}
+	if p.SearchPages > 5 {
+		p.SearchPages = 5
+	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO user_profile
-		(id, resume_md, target_keywords, exclude_keywords, blacklist_company, min_salary_k, require_active_hr, auto_queue_score, daily_apply_limit, min_delay_sec, max_delay_sec, greeting_template)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(id, resume_md, search_city, search_pages, target_keywords, exclude_keywords, blacklist_company, min_salary_k, require_active_hr, auto_queue_score, daily_apply_limit, min_delay_sec, max_delay_sec, greeting_template)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
-		resume_md=VALUES(resume_md), target_keywords=VALUES(target_keywords), exclude_keywords=VALUES(exclude_keywords),
+		resume_md=VALUES(resume_md), search_city=VALUES(search_city), search_pages=VALUES(search_pages),
+		target_keywords=VALUES(target_keywords), exclude_keywords=VALUES(exclude_keywords),
 		blacklist_company=VALUES(blacklist_company), min_salary_k=VALUES(min_salary_k),
 		require_active_hr=VALUES(require_active_hr), auto_queue_score=VALUES(auto_queue_score),
 		daily_apply_limit=VALUES(daily_apply_limit), min_delay_sec=VALUES(min_delay_sec),
 		max_delay_sec=VALUES(max_delay_sec), greeting_template=VALUES(greeting_template)`,
-		p.ResumeMD, p.TargetKeywords, p.ExcludeKeywords, p.BlacklistCompany,
+		p.ResumeMD, p.SearchCity, p.SearchPages, p.TargetKeywords, p.ExcludeKeywords, p.BlacklistCompany,
 		p.MinSalaryK, p.RequireActiveHR, p.AutoQueueScore, p.DailyApplyLimit,
 		p.MinDelaySec, p.MaxDelaySec, p.GreetingTemplate,
 	)

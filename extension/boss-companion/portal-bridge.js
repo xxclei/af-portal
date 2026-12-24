@@ -43,6 +43,47 @@
           );
         }
       );
+      return;
+    }
+
+    if (msg.type === "START_SEARCH_SYNC") {
+      chrome.runtime.sendMessage(
+        {
+          type: "START_SEARCH_SYNC",
+          cityName: msg.cityName,
+          cityCode: msg.cityCode,
+          keywords: msg.keywords,
+          maxPages: msg.maxPages
+        },
+        (res) => {
+          window.postMessage(
+            {
+              source: "af-boss-ext",
+              type: "SEARCH_STATUS",
+              active: Boolean(res && res.active),
+              status: (res && (res.status || res.error)) || "",
+              totalSynced: (res && res.totalSynced) || 0
+            },
+            location.origin
+          );
+        }
+      );
+      return;
+    }
+
+    if (msg.type === "STOP_SEARCH_SYNC" || msg.type === "GET_SEARCH_STATUS") {
+      chrome.runtime.sendMessage({ type: msg.type }, (res) => {
+        window.postMessage(
+          {
+            source: "af-boss-ext",
+            type: "SEARCH_STATUS",
+            active: Boolean(res && res.active),
+            status: (res && res.status) || "",
+            totalSynced: (res && res.totalSynced) || 0
+          },
+          location.origin
+        );
+      });
     }
   });
 

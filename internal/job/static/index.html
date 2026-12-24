@@ -290,6 +290,47 @@
 
       <!-- Tab 1: Jobs -->
       <section class="tab-panel card" id="tab-jobs">
+        <!-- 按地区 + 关键词一键驱动本机插件去 BOSS 搜索并同步 -->
+        <div class="ai-box" style="margin-top:0;margin-bottom:14px;padding:12px 14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+            <strong style="font-size:0.88rem;">🔍 一键按地区 + 关键词去 BOSS 搜索同步岗位</strong>
+            <span id="boss-search-status" style="font-size:0.8rem;color:var(--muted);">设置地区和关键词后点击按钮，将自动驱动本机 Chrome 扩展低频翻页抓取并评分</span>
+          </div>
+          <div class="toolbar" style="margin-bottom:0;">
+            <select class="ipt" id="boss-search-city" style="min-width:110px;">
+              <option value="成都">成都</option>
+              <option value="全国">全国</option>
+              <option value="北京">北京</option>
+              <option value="上海">上海</option>
+              <option value="深圳">深圳</option>
+              <option value="广州">广州</option>
+              <option value="杭州">杭州</option>
+              <option value="南京">南京</option>
+              <option value="武汉">武汉</option>
+              <option value="西安">西安</option>
+              <option value="苏州">苏州</option>
+              <option value="重庆">重庆</option>
+              <option value="天津">天津</option>
+              <option value="长沙">长沙</option>
+              <option value="郑州">郑州</option>
+              <option value="合肥">合肥</option>
+              <option value="厦门">厦门</option>
+              <option value="青岛">青岛</option>
+              <option value="大连">大连</option>
+            </select>
+            <input class="ipt" id="boss-search-keywords" placeholder="岗位关键词（逗号分隔，例如：Go, Kubernetes, 后端开发）" style="min-width:260px;flex:1;" />
+            <select class="ipt" id="boss-search-pages" title="每个关键词抓取页数">
+              <option value="1">每词 1 页</option>
+              <option value="2" selected>每词 2 页</option>
+              <option value="3">每词 3 页</option>
+              <option value="4">每词 4 页</option>
+              <option value="5">每词 5 页</option>
+            </select>
+            <button class="btn ok" id="btn-boss-search" onclick="startBossSearch()">🚀 去 BOSS 搜索同步</button>
+            <button class="btn danger hidden" id="btn-boss-search-stop" onclick="stopBossSearch()">停止</button>
+          </div>
+        </div>
+
         <div class="toolbar">
           <select class="ipt" id="job-status" onchange="loadJobs()">
             <option value="all">全部状态</option>
@@ -610,8 +651,18 @@
       }).join("");
     }
 
+    var cachedProfile = null;
+    var BOSS_CITY_CODES = {
+      "全国": "100010000", "北京": "101010100", "上海": "101020100", "广州": "101280100",
+      "深圳": "101280600", "杭州": "101210100", "成都": "101270100", "南京": "101190100",
+      "武汉": "101200100", "西安": "101110100", "苏州": "101190400", "重庆": "101040100",
+      "天津": "101030100", "长沙": "101250100", "郑州": "101180100", "合肥": "101220100",
+      "厦门": "101230200", "青岛": "101120200", "大连": "101070200"
+    };
+
     async function loadProfile() {
       var p = await api("/job/api/profile");
+      cachedProfile = p;
       document.getElementById("pf-resume").value = p.resume_md || "";
       document.getElementById("pf-target").value = p.target_keywords || "";
       document.getElementById("pf-exclude").value = p.exclude_keywords || "";
@@ -623,11 +674,22 @@
       document.getElementById("pf-max-delay").value = p.max_delay_sec || 35;
       document.getElementById("pf-active-hr").checked = !!p.require_active_hr;
       document.getElementById("pf-greeting").value = p.greeting_template || "";
+      if (p.search_city && BOSS_CITY_CODES[p.search_city]) {
+        document.getElementById("boss-search-city").value = p.search_city;
+      }
+      if (p.target_keywords) {
+        document.getElementById("boss-search-keywords").value = p.target_keywords;
+      }
+      if (p.search_pages) {
+        document.getElementById("boss-search-pages").value = String(Math.min(5, Math.max(1, p.search_pages)));
+      }
     }
 
     async function saveProfile() {
       var payload = {
         resume_md: document.getElementById("pf-resume").value,
+        search_city: document.getElementById("boss-search-city").value || "成都",
+        search_pages: Number(document.getElementById("boss-search-pages").value) || 2,
         target_keywords: document.getElementById("pf-target").value,
         exclude_keywords: document.getElementById("pf-exclude").value,
         blacklist_company: document.getElementById("pf-blacklist").value,
@@ -640,8 +702,57 @@
         greeting_template: document.getElementById("pf-greeting").value
       };
       await api("/job/api/profile", { method: "PUT", body: JSON.stringify(payload) });
+      cachedProfile = payload;
+      document.getElementById("boss-search-keywords").value = payload.target_keywords || "";
       showToast("简历与风控规则已保存");
       loadStats();
+    }
+
+    var searchPollTimer = null;
+    async function startBossSearch() {
+      if (!extDetected) {
+        showToast("请先在 Chrome 加载并绑定「af BOSS直聘求职伴侣」扩展");
+        return;
+      }
+      var cityName = document.getElementById("boss-search-city").value || "成都";
+      var cityCode = BOSS_CITY_CODES[cityName] || "100010000";
+      var kwRaw = document.getElementById("boss-search-keywords").value.trim();
+      var keywords = kwRaw.replace(/，/g, ",").split(",").map(function(s){ return s.trim(); }).filter(Boolean);
+      var maxPages = Number(document.getElementById("boss-search-pages").value) || 2;
+      if (!keywords.length) {
+        showToast("请先输入至少一个岗位关键词，例如 Go, 后端");
+        return;
+      }
+      // 同步把地区与关键词保存到云端 Profile
+      try {
+        var cur = cachedProfile || (await api("/job/api/profile"));
+        cur.search_city = cityName;
+        cur.search_pages = maxPages;
+        cur.target_keywords = keywords.join(",");
+        await api("/job/api/profile", { method: "PUT", body: JSON.stringify(cur) });
+        cachedProfile = cur;
+      } catch (_) {}
+
+      document.getElementById("boss-search-status").textContent = "正在通知本机 Chrome 扩展打开 BOSS 搜索（" + cityName + " · " + keywords.join(" / ") + "）...";
+      document.getElementById("btn-boss-search-stop").classList.remove("hidden");
+      window.postMessage({
+        source: "af-job-portal",
+        type: "START_SEARCH_SYNC",
+        cityName: cityName,
+        cityCode: cityCode,
+        keywords: keywords,
+        maxPages: maxPages
+      }, location.origin);
+
+      clearInterval(searchPollTimer);
+      searchPollTimer = setInterval(function(){
+        window.postMessage({ source: "af-job-portal", type: "GET_SEARCH_STATUS" }, location.origin);
+      }, 2000);
+    }
+
+    function stopBossSearch() {
+      window.postMessage({ source: "af-job-portal", type: "STOP_SEARCH_SYNC" }, location.origin);
+      document.getElementById("boss-search-status").textContent = "已发送停止指令...";
     }
 
     async function tripCircuitManual() {
@@ -705,6 +816,18 @@
         } else {
           showToast("✕ 绑定失败：" + (ev.data.error || "未知错误"));
         }
+      } else if (ev.data.type === "SEARCH_STATUS") {
+        var stEl = document.getElementById("boss-search-status");
+        if (stEl && ev.data.status) stEl.textContent = ev.data.status;
+        document.getElementById("btn-boss-search-stop").classList.toggle("hidden", !ev.data.active);
+        if (ev.data.totalSynced > 0) {
+          refreshAll();
+        }
+        if (!ev.data.active && searchPollTimer) {
+          clearInterval(searchPollTimer);
+          searchPollTimer = null;
+          refreshAll();
+        }
       }
     });
 
@@ -743,6 +866,7 @@
       var st = await fetch("/job/api/auth/status").then(function(r){ return r.json(); });
       if (st.authenticated) {
         showApp(st.auth_required);
+        loadProfile();
         refreshAll();
       } else {
         showLogin();

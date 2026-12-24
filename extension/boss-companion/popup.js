@@ -63,6 +63,16 @@ document.getElementById("btnSyncChats").addEventListener("click", async () => {
   }
 });
 
+document.getElementById("btnAutoSearch").addEventListener("click", async () => {
+  setLog("正在读取云端看板的地区与关键词，启动 BOSS 自动搜岗...");
+  const res = await chrome.runtime.sendMessage({ type: "START_SEARCH_SYNC" });
+  if (res && res.ok) {
+    setLog("▶ " + res.status);
+  } else {
+    setLog("✕ 启动搜岗失败：" + ((res && res.error) || "未知错误"));
+  }
+});
+
 document.getElementById("btnStart").addEventListener("click", async () => {
   const res = await chrome.runtime.sendMessage({ type: "START_RUNNER" });
   if (res && res.ok) {
@@ -73,8 +83,9 @@ document.getElementById("btnStart").addEventListener("click", async () => {
 });
 
 document.getElementById("btnStop").addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "STOP_SEARCH_SYNC" });
   const res = await chrome.runtime.sendMessage({ type: "STOP_RUNNER" });
-  setLog("■ " + ((res && res.runnerStatus) || "已停止"));
+  setLog("■ 已停止搜索与投递任务 (" + ((res && res.runnerStatus) || "空闲") + ")");
 });
 
 init();
