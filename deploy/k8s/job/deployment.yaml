@@ -41,7 +41,7 @@ spec:
         runAsGroup: 65532
       containers:
         - name: job
-          image: 10.10.0.13:5000/af-job:e5d1d60a9fabcc3c0c31a1f702718a672c55453e
+          image: 10.10.0.13:5000/af-job:5257ae128ecb6335394f437a16151f715fca95f6
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
