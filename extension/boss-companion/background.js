@@ -379,88 +379,130 @@ async function runAutoChatSync({ maxScrolls = 8, trigger = "自动同步" } = {}
   }
 }
 
+async function ensureChatTabAlive(tabId) {
+  let alive = false;
+  try {
+    const pong = await chrome.tabs.sendMessage(tabId, { type: "PING_CONTENT" });
+    alive = Boolean(pong && pong.ok);
+  } catch (_) {}
+  if (!alive) {
+    await chrome.tabs.reload(tabId);
+    await waitTabComplete(tabId, 20000);
+    await sleep(3000);
+  }
+}
+
 async function runFollowupReadLoop({ targets, message }) {
   let sent = 0;
   let skipped = 0;
+  let lastSkipReason = "";
+  let hitRisk = false;
+  const createdTempTabs = [];
+  const concurrency = Math.min(2, targets.length);
+  const activeLabels = new Map();
+
+  const updateStatusText = () => {
+    const running = Array.from(activeLabels.values()).join(" | ");
+    const reasonHint = lastSkipReason ? ` · 最近跳过：${lastSkipReason}` : "";
+    followupStatus = `并行追问中（${concurrency} 并发 · 已发 ${sent}/${targets.length}，跳过 ${skipped}${reasonHint}）${running ? "：" + running : ""}`;
+  };
+
   try {
     const existing = await chrome.tabs.query({ url: "https://www.zhipin.com/web/geek/chat*" });
-    let tabId = null;
-    if (existing.length > 0) {
-      tabId = existing[0].id;
-      await chrome.tabs.update(tabId, { active: true });
-      // 检测旧标签页是否因扩展刚刷新而断联，断联则自动刷新标签页重新注入新版脚本
-      let alive = false;
-      try {
-        const pong = await chrome.tabs.sendMessage(tabId, { type: "PING_CONTENT" });
-        alive = Boolean(pong && pong.ok);
-      } catch (_) {}
-      if (!alive) {
-        followupStatus = "检测到 BOSS 沟通页为旧会话，正在自动刷新页面以注入新版脚本...";
-        await chrome.tabs.reload(tabId);
-        await waitTabComplete(tabId, 20000);
-        await sleep(3200);
-      }
-    } else {
-      const t = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/chat", active: true });
-      tabId = t.id;
-      await waitTabComplete(tabId, 20000);
-      await sleep(3200);
-    }
-
-    let lastSkipReason = "";
-    for (let i = 0; i < targets.length && followupActive; i++) {
-      const target = targets[i];
-      const label = `${target.company || "未知"} · ${target.hrName || "HR"}`;
-      const reasonHint = lastSkipReason ? ` · 最近跳过：${lastSkipReason}` : "";
-      followupStatus = `正在追问 (${i + 1}/${targets.length})：${label}（已发 ${sent}，跳过 ${skipped}${reasonHint}）...`;
-
-      let res = null;
-      try {
-        res = await chrome.tabs.sendMessage(tabId, {
-          type: "SEND_CHAT_FOLLOWUP",
-          company: target.company || "",
-          hrName: target.hrName || "",
-          message
-        });
-      } catch (_) {
-        await sleep(1800);
-        res = await chrome.tabs.sendMessage(tabId, {
-          type: "SEND_CHAT_FOLLOWUP",
-          company: target.company || "",
-          hrName: target.hrName || "",
-          message
-        }).catch(() => null);
-      }
-
-      if (res && res.risk) {
-        followupStatus = `⚠ 触发安全验证已熔断（已发 ${sent}/${targets.length}）：${res.risk}，请手动处理验证`;
-        await chrome.tabs.update(tabId, { active: true }).catch(() => {});
-        await callBackend("/job/api/circuit/trip", "POST", { reason: res.risk }).catch(() => {});
-        followupActive = false;
-        return;
-      }
-
-      if (res && res.ok) {
-        sent++;
+    const workerTabIds = [];
+    for (let w = 0; w < concurrency; w++) {
+      if (w < existing.length) {
+        const tid = existing[w].id;
+        workerTabIds.push(tid);
+        if (w === 0) await chrome.tabs.update(tid, { active: true }).catch(() => {});
       } else {
-        skipped++;
-        lastSkipReason = (res && res.reason) || "页面脚本未响应";
-      }
-
-      if (i + 1 < targets.length && followupActive) {
-        const waitSec = 4 + Math.floor(Math.random() * 4);
-        for (let s = 0; s < waitSec && followupActive; s++) await sleep(1000);
+        const t = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/chat", active: w === 0 });
+        workerTabIds.push(t.id);
+        if (w > 0) createdTempTabs.push(t.id);
       }
     }
 
-    if (followupActive) {
+    followupStatus = `正在准备 ${concurrency} 个 BOSS 沟通页并发发送（共 ${targets.length} 位已读未回）...`;
+    await Promise.all(
+      workerTabIds.map(async (tid, idx) => {
+        if (idx >= existing.length) {
+          await waitTabComplete(tid, 20000);
+          await sleep(3000);
+        } else {
+          await ensureChatTabAlive(tid);
+        }
+      })
+    );
+
+    let nextIdx = 0;
+    const runWorker = async (workerIdx) => {
+      const tabId = workerTabIds[workerIdx];
+      while (followupActive) {
+        const myIdx = nextIdx++;
+        if (myIdx >= targets.length) break;
+        const target = targets[myIdx];
+        const label = `${target.company || "未知"}·${target.hrName || "HR"}`;
+        activeLabels.set(workerIdx, label);
+        updateStatusText();
+
+        let res = null;
+        try {
+          res = await chrome.tabs.sendMessage(tabId, {
+            type: "SEND_CHAT_FOLLOWUP",
+            company: target.company || "",
+            hrName: target.hrName || "",
+            message
+          });
+        } catch (_) {
+          await sleep(1500);
+          res = await chrome.tabs.sendMessage(tabId, {
+            type: "SEND_CHAT_FOLLOWUP",
+            company: target.company || "",
+            hrName: target.hrName || "",
+            message
+          }).catch(() => null);
+        }
+
+        if (res && res.risk) {
+          hitRisk = true;
+          followupActive = false;
+          followupStatus = `⚠ 触发安全验证已熔断（已发 ${sent}/${targets.length}）：${res.risk}，请手动处理验证`;
+          await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+          await callBackend("/job/api/circuit/trip", "POST", { reason: res.risk }).catch(() => {});
+          return;
+        }
+
+        if (res && res.ok) {
+          sent++;
+        } else {
+          skipped++;
+          lastSkipReason = (res && res.reason) || "页面脚本未响应";
+        }
+        activeLabels.delete(workerIdx);
+        updateStatusText();
+
+        if (nextIdx < targets.length && followupActive) {
+          const waitSec = 3 + Math.floor(Math.random() * 4);
+          for (let s = 0; s < waitSec && followupActive; s++) await sleep(1000);
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, (_, i) => runWorker(i)));
+
+    if (!hitRisk && followupActive) {
       const reasonHint = skipped > 0 && lastSkipReason ? `（跳过原因：${lastSkipReason}）` : "";
-      followupStatus = `✓ 已读未回追问完成：成功发送 ${sent} 位，跳过 ${skipped} 位${reasonHint}（共 ${targets.length} 位）`;
+      followupStatus = `✓ 已读未回并行追问完成：成功发送 ${sent} 位，跳过 ${skipped} 位${reasonHint}（共 ${targets.length} 位）`;
     }
   } catch (err) {
     followupStatus = `✕ 追问中断：${err.message || String(err)}`;
   } finally {
     followupActive = false;
+    if (!hitRisk) {
+      for (const tid of createdTempTabs) {
+        await chrome.tabs.remove(tid).catch(() => {});
+      }
+    }
   }
 }
 
