@@ -517,42 +517,42 @@ func (h *Handler) handleSyncChats(w http.ResponseWriter, r *http.Request) {
 	}
 	synced, alerted := 0, 0
 	for _, in := range req.Chats {
-		key := strings.TrimSpace(in.ThreadKey)
+		key := strings.TrimSpace(string(in.ThreadKey))
 		if key == "" {
-			key = fallbackExternalID(in.Company, in.HRName, in.JobTitle)
+			key = fallbackExternalID(string(in.Company), string(in.HRName), string(in.JobTitle))
 		}
 		if key == "" {
 			continue
 		}
-		sender := strings.TrimSpace(in.LastSender)
+		sender := strings.TrimSpace(string(in.LastSender))
 		if sender == "" {
 			sender = "unknown"
 		}
-		salText := strings.TrimSpace(DecodeBossFont(in.SalaryText))
-		lastMsg := strings.TrimSpace(DecodeBossFont(in.LastMessage))
+		salText := strings.TrimSpace(DecodeBossFont(string(in.SalaryText)))
+		lastMsg := strings.TrimSpace(DecodeBossFont(string(in.LastMessage)))
 		intent, needHuman, draft := ClassifyChatIntent(sender, lastMsg)
 		stage := inferChatStage(in, intent)
 		saved, changed, err := h.store.UpsertChat(r.Context(), ChatThread{
 			ThreadKey:        key,
-			JobExternalID:    strings.TrimSpace(in.JobExternalID),
-			JobTitle:         CleanJobTitle(in.JobTitle, salText),
-			Company:          strings.TrimSpace(DecodeBossFont(in.Company)),
+			JobExternalID:    strings.TrimSpace(string(in.JobExternalID)),
+			JobTitle:         CleanJobTitle(string(in.JobTitle), salText),
+			Company:          strings.TrimSpace(DecodeBossFont(string(in.Company))),
 			SalaryText:       salText,
-			City:             strings.TrimSpace(DecodeBossFont(in.City)),
-			JobURL:           strings.TrimSpace(in.JobURL),
-			HRName:           strings.TrimSpace(DecodeBossFont(in.HRName)),
-			HRTitle:          strings.TrimSpace(DecodeBossFont(in.HRTitle)),
+			City:             strings.TrimSpace(DecodeBossFont(string(in.City))),
+			JobURL:           strings.TrimSpace(string(in.JobURL)),
+			HRName:           strings.TrimSpace(DecodeBossFont(string(in.HRName))),
+			HRTitle:          strings.TrimSpace(DecodeBossFont(string(in.HRTitle))),
 			Stage:            stage,
 			ExchangedContact: in.ExchangedContact || stage == StageExchanged,
 			ResumeSent:       in.ResumeSent,
-			InterviewTime:    strings.TrimSpace(DecodeBossFont(in.InterviewTime)),
+			InterviewTime:    strings.TrimSpace(DecodeBossFont(string(in.InterviewTime))),
 			LastMessage:      lastMsg,
 			LastSender:       sender,
 			UnreadCount:      in.UnreadCount,
 			Intent:           intent,
 			SuggestedReply:   draft,
 			NeedHuman:        needHuman,
-			LastTimeText:     strings.TrimSpace(DecodeBossFont(in.LastTimeText)),
+			LastTimeText:     strings.TrimSpace(DecodeBossFont(string(in.LastTimeText))),
 		})
 		if err != nil {
 			continue
@@ -570,7 +570,7 @@ func (h *Handler) handleSyncChats(w http.ResponseWriter, r *http.Request) {
 }
 
 func inferChatStage(in SyncChatInput, intent string) string {
-	switch strings.ToLower(strings.TrimSpace(in.Stage)) {
+	switch strings.ToLower(strings.TrimSpace(string(in.Stage))) {
 	case StageInterview:
 		return StageInterview
 	case StageExchanged:
@@ -578,7 +578,7 @@ func inferChatStage(in SyncChatInput, intent string) string {
 	case StageRejected:
 		return StageRejected
 	case StageCommunicated:
-		if strings.TrimSpace(in.InterviewTime) != "" {
+		if strings.TrimSpace(string(in.InterviewTime)) != "" {
 			return StageInterview
 		}
 		if in.ExchangedContact || in.ResumeSent {
@@ -586,8 +586,8 @@ func inferChatStage(in SyncChatInput, intent string) string {
 		}
 		return StageCommunicated
 	}
-	msg := strings.ToLower(in.LastMessage)
-	if strings.TrimSpace(in.InterviewTime) != "" || containsAny(msg, "已接受面试", "面试邀请", "待面试", "面试时间") {
+	msg := strings.ToLower(string(in.LastMessage))
+	if strings.TrimSpace(string(in.InterviewTime)) != "" || containsAny(msg, "已接受面试", "面试邀请", "待面试", "面试时间") {
 		return StageInterview
 	}
 	if in.ExchangedContact || in.ResumeSent || containsAny(msg, "已交换微信", "已交换电话", "同意了您的微信", "同意了您的电话", "已发送简历", "发送了附件简历") {

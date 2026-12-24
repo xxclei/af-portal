@@ -80,12 +80,12 @@ func TestJobSyncScoreQueueAndCircuitBreaker(t *testing.T) {
 	}
 	j1ID := listResp.Jobs[0].ID
 
-	// 3. 同步「已沟通 / 已交换 / 约面」沟通进度
+	// 3. 同步「已沟通 / 已交换 / 约面」沟通进度（含数字毫秒时间戳 last_time_text 兼容性验证）
 	chatPayload := `{
 		"chats": [
-			{"thread_key":"c1","company":"星辰科技","job_title":"Go 工程师","hr_name":"张女士","last_message":"已交换微信，发份简历看看","last_sender":"hr","exchanged_contact":true,"unread_count":1},
-			{"thread_key":"c2","company":"云图","job_title":"K8s 开发","hr_name":"李先生","last_message":"周四下午2点视频一面方便吗？","last_sender":"hr","interview_time":"12-26 14:00","unread_count":2},
-			{"thread_key":"c3","company":"普通公司","job_title":"后端","hr_name":"王女士","last_message":"您好，已打招呼","last_sender":"me","unread_count":0}
+			{"thread_key":"c1","company":"星辰科技","job_title":"Go 工程师","hr_name":"张女士","last_message":"已交换微信，发份简历看看","last_sender":"hr","exchanged_contact":true,"unread_count":1,"last_time_text":1766553120000},
+			{"thread_key":"c2","company":"云图","job_title":"K8s 开发","hr_name":"李先生","last_message":"周四下午2点视频一面方便吗？","last_sender":"hr","interview_time":"12-26 14:00","unread_count":2,"last_time_text":"13:12"},
+			{"thread_key":"c3","company":"普通公司","job_title":"后端","hr_name":"王女士","last_message":"您好，已打招呼","last_sender":"me","unread_count":0,"last_time_text":null}
 		]
 	}`
 	req = httptest.NewRequest(http.MethodPost, "/job/api/sync/chats", bytes.NewBufferString(chatPayload))

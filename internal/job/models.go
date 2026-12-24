@@ -1,6 +1,50 @@
 package job
 
-import "time"
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// FlexString 兼容 JSON 字符串、数字时间戳（自动格式化为 MM-DD HH:MM）及 null，防止上游接口字段类型漂移导致解码失败。
+type FlexString string
+
+func (f *FlexString) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*f = ""
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*f = FlexString(s)
+		return nil
+	}
+	var n int64
+	if err := json.Unmarshal(data, &n); err == nil {
+		*f = FlexString(formatMaybeTimestamp(n))
+		return nil
+	}
+	var fl float64
+	if err := json.Unmarshal(data, &fl); err == nil {
+		*f = FlexString(formatMaybeTimestamp(int64(fl)))
+		return nil
+	}
+	*f = FlexString(strings.Trim(trimmed, `"`))
+	return nil
+}
+
+func formatMaybeTimestamp(n int64) string {
+	// 13 位毫秒或 10 位秒时间戳转本地可读时间
+	if n >= 1_000_000_000_000 {
+		return time.UnixMilli(n).Local().Format("01-02 15:04")
+	}
+	if n >= 1_000_000_000 {
+		return time.Unix(n, 0).Local().Format("01-02 15:04")
+	}
+	return strconv.FormatInt(n, 10)
+}
 
 // 岗位状态常量
 const (
@@ -196,21 +240,21 @@ type SyncJobInput struct {
 
 // SyncChatInput 是扩展上报的单条沟通/已交换/约面会话。
 type SyncChatInput struct {
-	ThreadKey        string `json:"thread_key"`
-	JobExternalID    string `json:"job_external_id"`
-	JobTitle         string `json:"job_title"`
-	Company          string `json:"company"`
-	SalaryText       string `json:"salary_text"`
-	City             string `json:"city"`
-	JobURL           string `json:"job_url"`
-	HRName           string `json:"hr_name"`
-	HRTitle          string `json:"hr_title"`
-	Stage            string `json:"stage"` // communicated | exchanged | interview | rejected
-	ExchangedContact bool   `json:"exchanged_contact"`
-	ResumeSent       bool   `json:"resume_sent"`
-	InterviewTime    string `json:"interview_time"`
-	LastMessage      string `json:"last_message"`
-	LastSender       string `json:"last_sender"`
-	UnreadCount      int    `json:"unread_count"`
-	LastTimeText     string `json:"last_time_text"`
+	ThreadKey        FlexString `json:"thread_key"`
+	JobExternalID    FlexString `json:"job_external_id"`
+	JobTitle         FlexString `json:"job_title"`
+	Company          FlexString `json:"company"`
+	SalaryText       FlexString `json:"salary_text"`
+	City             FlexString `json:"city"`
+	JobURL           FlexString `json:"job_url"`
+	HRName           FlexString `json:"hr_name"`
+	HRTitle          FlexString `json:"hr_title"`
+	Stage            FlexString `json:"stage"` // communicated | exchanged | interview | rejected
+	ExchangedContact bool       `json:"exchanged_contact"`
+	ResumeSent       bool       `json:"resume_sent"`
+	InterviewTime    FlexString `json:"interview_time"`
+	LastMessage      FlexString `json:"last_message"`
+	LastSender       FlexString `json:"last_sender"`
+	UnreadCount      int        `json:"unread_count"`
+	LastTimeText     FlexString `json:"last_time_text"`
 }
