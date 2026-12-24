@@ -224,6 +224,19 @@
 
     <!-- 主看板 -->
     <section id="view-app" class="hidden">
+      <!-- 一键绑定 Chrome 扩展快捷条 -->
+      <div class="card" id="ext-bind-bar" style="padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="badge info" id="ext-status-badge">检测 Chrome 扩展中…</span>
+          <span id="ext-status-text" style="font-size:0.84rem;color:var(--muted);">正在检测是否已安装「af BOSS直聘求职伴侣」扩展</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button class="btn ok" id="btn-oneclick-bind" onclick="oneClickBind()">🔗 一键绑定 Chrome 扩展</button>
+          <a class="btn sm" href="https://www.zhipin.com/web/geek/chat" target="_blank" rel="noopener">打开 BOSS 沟通页 ↗</a>
+          <a class="btn sm" href="https://www.zhipin.com/web/geek/job" target="_blank" rel="noopener">打开 BOSS 职位页 ↗</a>
+        </div>
+      </div>
+
       <div id="circuit-banner" class="circuit-banner hidden">
         <div>
           <strong>⚠ 风控熔断已触发，自动投递队列已暂停</strong>
@@ -613,7 +626,86 @@
       await loadJobs();
     }
 
+    // ---------- Chrome 扩展探测与一键绑定 ----------
+    var extDetected = false;
+    var extBoundOrigin = "";
+
+    function updateExtUI() {
+      var badge = document.getElementById("ext-status-badge");
+      var text = document.getElementById("ext-status-text");
+      var btn = document.getElementById("btn-oneclick-bind");
+      if (!extDetected) {
+        badge.className = "badge mid";
+        badge.textContent = "未检测到扩展";
+        text.textContent = "请先在 Chrome 加载 extension/boss-companion 扩展，再点击右侧按钮一键绑定";
+        btn.textContent = "🔗 一键绑定 Chrome 扩展";
+        return;
+      }
+      if (extBoundOrigin === location.origin) {
+        badge.className = "badge high";
+        badge.textContent = "✓ 扩展已自动绑定";
+        text.textContent = "已连接本机 Chrome 扩展！打开右侧 BOSS 直聘页面登录后，点扩展图标即可同步岗位与已沟通/已交换/约面。";
+        btn.textContent = "重新绑定扩展";
+        btn.className = "btn sm";
+      } else {
+        badge.className = "badge info";
+        badge.textContent = "已检测到本机扩展";
+        text.textContent = "点击右侧按钮，自动把看板地址与安全 Token 写入扩展，免手动复制！";
+        btn.textContent = "🔗 一键绑定 Chrome 扩展";
+        btn.className = "btn ok";
+      }
+    }
+
+    window.addEventListener("message", function(ev){
+      if (ev.origin !== location.origin || !ev.data || ev.data.source !== "af-boss-ext") return;
+      if (ev.data.type === "EXT_READY") {
+        extDetected = true;
+        extBoundOrigin = ev.data.boundServerUrl || "";
+        updateExtUI();
+      } else if (ev.data.type === "BIND_RESULT") {
+        if (ev.data.ok) {
+          extDetected = true;
+          extBoundOrigin = location.origin;
+          updateExtUI();
+          showToast("✓ 已一键绑定 Chrome 扩展并验证连接成功！");
+        } else {
+          showToast("✕ 绑定失败：" + (ev.data.error || "未知错误"));
+        }
+      }
+    });
+
+    function pingExtension() {
+      window.postMessage({ source: "af-job-portal", type: "PING_EXT" }, location.origin);
+      setTimeout(updateExtUI, 600);
+    }
+
+    async function oneClickBind() {
+      if (!extDetected) {
+        pingExtension();
+        setTimeout(function(){
+          if (!extDetected) {
+            showToast("未检测到扩展：请先在 chrome://extensions 加载 extension/boss-companion 后刷新本页");
+            document.querySelector('.tab-btn[data-tab="profile"]').click();
+          }
+        }, 350);
+        return;
+      }
+      try {
+        var res = await api("/job/api/auth/binding");
+        window.postMessage({
+          source: "af-job-portal",
+          type: "BIND_EXTENSION",
+          serverUrl: location.origin,
+          apiToken: res.api_token || ""
+        }, location.origin);
+        showToast("正在写入扩展并校验连通性...");
+      } catch (e) {
+        showToast("获取绑定凭据失败：" + e.message);
+      }
+    }
+
     (async function init(){
+      pingExtension();
       var st = await fetch("/job/api/auth/status").then(function(r){ return r.json(); });
       if (st.authenticated) {
         showApp(st.auth_required);

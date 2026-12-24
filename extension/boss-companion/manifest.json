@@ -33,6 +33,17 @@
       "js": ["content.js"],
       "run_at": "document_idle",
       "world": "ISOLATED"
+    },
+    {
+      "matches": [
+        "http://47.108.56.177/job*",
+        "https://47.108.56.177/job*",
+        "http://127.0.0.1:8082/job*",
+        "http://localhost:8082/job*"
+      ],
+      "js": ["portal-bridge.js"],
+      "run_at": "document_idle",
+      "world": "ISOLATED"
     }
   ]
 }

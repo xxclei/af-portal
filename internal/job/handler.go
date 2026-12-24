@@ -73,6 +73,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /job/api/auth/status", h.withCORS(h.handleAuthStatus))
 	mux.HandleFunc("POST /job/api/auth/login", h.withCORS(h.handleLogin))
 	mux.HandleFunc("POST /job/api/auth/logout", h.withCORS(h.handleLogout))
+	mux.HandleFunc("GET /job/api/auth/binding", h.protected(h.handleAuthBinding))
 
 	// 受保护的看板与扩展 API
 	mux.HandleFunc("GET /job/api/stats", h.protected(h.handleStats))
@@ -225,6 +226,14 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleAuthBinding 仅向已通过管理员登录的看板页面返回扩展一键绑定所需的 API Token。
+func (h *Handler) handleAuthBinding(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"api_token": h.cfg.APIToken,
+	})
 }
 
 func (h *Handler) handleStats(w http.ResponseWriter, r *http.Request) {

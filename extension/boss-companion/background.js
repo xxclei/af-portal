@@ -46,6 +46,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 async function handleMessage(msg) {
   switch (msg.type) {
+    case "GET_BINDING_STATUS": {
+      const { serverUrl, apiToken } = await getConfig();
+      return { ok: true, serverUrl, hasToken: Boolean(apiToken) };
+    }
+    case "SAVE_BINDING": {
+      const serverUrl = String(msg.serverUrl || "").trim().replace(/\/+$/, "");
+      const apiToken = String(msg.apiToken || "").trim();
+      if (!serverUrl) throw new Error("missing_server_url");
+      await chrome.storage.local.set({ serverUrl, apiToken });
+      const stats = await callBackend("/job/api/stats");
+      return { ok: true, serverUrl, stats };
+    }
     case "TEST_CONNECTION": {
       const stats = await callBackend("/job/api/stats");
       return { ok: true, stats, runnerActive, runnerStatus };

@@ -17,11 +17,35 @@ func TestJobSyncScoreQueueAndCircuitBreaker(t *testing.T) {
 	mux := http.NewServeMux()
 	h.Register(mux)
 
-	// 1. 未认证请求被 401 拒绝
+	// 1. 未认证请求被 401 拒绝（含一键绑定接口）
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/job/api/stats", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 without auth, got %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/job/api/auth/binding", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on /job/api/auth/binding without auth, got %d", rec.Code)
+	}
+	// 登录后可获取一键绑定 Token
+	loginReq := httptest.NewRequest(http.MethodPost, "/job/api/auth/login", bytes.NewBufferString(`{"password":"secret-password"}`))
+	loginRec := httptest.NewRecorder()
+	mux.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusOK || len(loginRec.Result().Cookies()) == 0 {
+		t.Fatalf("login failed: %d", loginRec.Code)
+	}
+	bindReq := httptest.NewRequest(http.MethodGet, "/job/api/auth/binding", nil)
+	bindReq.AddCookie(loginRec.Result().Cookies()[0])
+	bindRec := httptest.NewRecorder()
+	mux.ServeHTTP(bindRec, bindReq)
+	var bindResp struct {
+		OK       bool   `json:"ok"`
+		APIToken string `json:"api_token"`
+	}
+	_ = json.Unmarshal(bindRec.Body.Bytes(), &bindResp)
+	if bindRec.Code != http.StatusOK || !bindResp.OK || bindResp.APIToken != "ext-token-123" {
+		t.Fatalf("unexpected binding response: %d %+v", bindRec.Code, bindResp)
 	}
 
 	// 2. 通过 X-API-Token 同步岗位（含一个命中外包排除词 + 一个高匹配 Go/K8s + 一个已沟通过）
