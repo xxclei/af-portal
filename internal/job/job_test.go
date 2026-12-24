@@ -226,3 +226,60 @@ func TestSyncChatsSkipsEmptyGhostRows(t *testing.T) {
 		t.Fatalf("expected 1 real chat synced (skipping ghost uid row), got %d", resp.Synced)
 	}
 }
+
+func TestResolveChatPersistsUntilNewHRMessage(t *testing.T) {
+	store := NewMemoryStore()
+	h := NewHandler(store, Config{APIToken: "tok-123"})
+	mux := http.NewServeMux()
+	h.Register(mux)
+
+	syncChat := func(payload string) {
+		req := httptest.NewRequest(http.MethodPost, "/job/api/sync/chats", bytes.NewBufferString(payload))
+		req.Header.Set("X-API-Token", "tok-123")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("sync failed: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	getFirst := func() ChatThread {
+		chats, err := store.ListChats(t.Context(), "all", false, 10)
+		if err != nil || len(chats) != 1 {
+			t.Fatalf("expected 1 chat, got %d err=%v", len(chats), err)
+		}
+		return chats[0]
+	}
+
+	// 1. HR sends interview invite -> need_human = true
+	syncChat(`{"chats":[{"thread_key":"hr-1","company":"泛联信息","hr_name":"廖女士","last_sender":"hr","last_message":"请问最近在成都吗？我们面试需要到现场哦","last_time_text":"12-08 11:09","unread_count":1}]}`)
+	c := getFirst()
+	if !c.NeedHuman {
+		t.Fatalf("expected need_human=true initially")
+	}
+
+	// 2. User marks resolved -> need_human = false
+	req := httptest.NewRequest(http.MethodPost, "/job/api/chats/1/resolve", bytes.NewBufferString(`{}`))
+	req.Header.Set("X-API-Token", "tok-123")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resolve failed: %d", rec.Code)
+	}
+	if getFirst().NeedHuman {
+		t.Fatalf("expected need_human=false after resolve")
+	}
+
+	// 3. Re-syncing the SAME message must NOT re-trigger need_human or unread
+	syncChat(`{"chats":[{"thread_key":"hr-1","company":"泛联信息","hr_name":"廖女士","last_sender":"hr","last_message":"请问最近在成都吗？我们面试需要到现场哦","last_time_text":"12-08 11:09","unread_count":1}]}`)
+	c = getFirst()
+	if c.NeedHuman || c.UnreadCount != 0 {
+		t.Fatalf("expected resolved chat to stay resolved on same message, got need_human=%v unread=%d", c.NeedHuman, c.UnreadCount)
+	}
+
+	// 4. HR sends a BRAND NEW reply -> need_human flips back to true!
+	syncChat(`{"chats":[{"thread_key":"hr-1","company":"泛联信息","hr_name":"廖女士","last_sender":"hr","last_message":"好的，那明天下午两点方便吗？","last_time_text":"12-24 16:30","unread_count":1}]}`)
+	c = getFirst()
+	if !c.NeedHuman {
+		t.Fatalf("expected need_human=true after HR sends a new message")
+	}
+}

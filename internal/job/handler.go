@@ -566,7 +566,7 @@ func (h *Handler) handleSyncChats(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		synced++
-		if changed && needHuman && saved.LastSender != "me" {
+		if changed && saved.NeedHuman && saved.LastSender != "me" {
 			alerted++
 			go h.notifier.Send(context.Background(), "BOSS 重要 HR 回复（需人工接管）",
 				fmt.Sprintf("阶段：%s | 公司：%s | 职位：%s\nHR：%s %s\n最新消息：%s\n识别意图：%s\n建议草稿：%s",

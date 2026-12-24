@@ -182,6 +182,7 @@ type ChatThread struct {
 	Intent           string    `json:"intent"`
 	SuggestedReply   string    `json:"suggested_reply"`
 	NeedHuman        bool      `json:"need_human"`
+	ResolvedSig      string    `json:"-"` // 用户点击“已处理”时对应的消息指纹，除非对方发来新消息否则保持无需处理
 	LastTimeText     string    `json:"last_time_text"`
 	ReadTimeText     string    `json:"read_time_text"` // 首次检测到已读/被查看的时间（北京时间）
 	CreatedAt        time.Time `json:"created_at"`

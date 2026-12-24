@@ -2,7 +2,9 @@ package job
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -243,7 +245,23 @@ func (m *MemoryStore) UpsertChat(_ context.Context, in ChatThread) (ChatThread, 
 	}
 	if id, ok := m.chatsByKey[in.ThreadKey]; ok {
 		cur := m.chats[id]
-		changed := cur.LastMessage != in.LastMessage || cur.UnreadCount != in.UnreadCount || cur.Stage != in.Stage
+		effMsg := firstNonEmpty(in.LastMessage, cur.LastMessage)
+		effTime := firstNonEmpty(in.LastTimeText, cur.LastTimeText)
+		effSig := chatMessageSig(effMsg, effTime)
+		effNeedHuman := in.NeedHuman
+		effUnread := in.UnreadCount
+		effResolvedSig := cur.ResolvedSig
+		if cur.ResolvedSig != "" {
+			hrSentNew := in.LastSender != "me" && effSig != cur.ResolvedSig && (strings.TrimSpace(in.LastMessage) != "" || in.UnreadCount > 0)
+			if hrSentNew {
+				effResolvedSig = ""
+				effNeedHuman = in.NeedHuman || in.LastSender == "hr" || in.UnreadCount > 0
+			} else {
+				effNeedHuman = false
+				effUnread = 0
+			}
+		}
+		changed := cur.LastMessage != effMsg || cur.UnreadCount != effUnread || cur.Stage != mergeStage(cur.Stage, in.Stage)
 		cur.JobExternalID = firstNonEmpty(in.JobExternalID, cur.JobExternalID)
 		cur.JobTitle = firstNonEmpty(in.JobTitle, cur.JobTitle)
 		cur.Company = firstNonEmpty(in.Company, cur.Company)
@@ -256,16 +274,17 @@ func (m *MemoryStore) UpsertChat(_ context.Context, in ChatThread) (ChatThread, 
 		cur.ExchangedContact = cur.ExchangedContact || in.ExchangedContact
 		cur.ResumeSent = cur.ResumeSent || in.ResumeSent
 		cur.InterviewTime = firstNonEmpty(in.InterviewTime, cur.InterviewTime)
-		cur.LastMessage = firstNonEmpty(in.LastMessage, cur.LastMessage)
+		cur.LastMessage = effMsg
 		cur.LastSender = firstNonEmpty(in.LastSender, cur.LastSender)
-		cur.UnreadCount = in.UnreadCount
-		cur.LastTimeText = firstNonEmpty(in.LastTimeText, cur.LastTimeText)
+		cur.UnreadCount = effUnread
+		cur.LastTimeText = effTime
 		if cur.ReadTimeText == "" && stageRank(cur.Stage) >= stageRank(StageRead) {
 			cur.ReadTimeText = firstNonEmpty(in.ReadTimeText, now.In(chinaTZ).Format("01-02 15:04"))
 		}
 		cur.Intent = in.Intent
 		cur.SuggestedReply = in.SuggestedReply
-		cur.NeedHuman = in.NeedHuman
+		cur.NeedHuman = effNeedHuman
+		cur.ResolvedSig = effResolvedSig
 		cur.UpdatedAt = now
 		return *cur, changed, nil
 	}
@@ -291,8 +310,12 @@ func (m *MemoryStore) ResolveChat(_ context.Context, id int64, stage string) err
 	}
 	cur.NeedHuman = false
 	cur.UnreadCount = 0
+	cur.ResolvedSig = chatMessageSig(cur.LastMessage, cur.LastTimeText)
 	if stage != "" {
 		cur.Stage = stage
+		if cur.ReadTimeText == "" && stageRank(stage) >= stageRank(StageRead) {
+			cur.ReadTimeText = time.Now().In(chinaTZ).Format("01-02 15:04")
+		}
 	}
 	cur.UpdatedAt = time.Now()
 	return nil
@@ -639,6 +662,7 @@ func (s *MySQLStore) migrate(ctx context.Context) error {
 			intent VARCHAR(32) NOT NULL DEFAULT 'normal',
 			suggested_reply TEXT NOT NULL,
 			need_human BOOLEAN NOT NULL DEFAULT FALSE,
+			resolved_sig VARCHAR(64) NOT NULL DEFAULT '',
 			last_time_text VARCHAR(64) NOT NULL DEFAULT '',
 			read_time_text VARCHAR(64) NOT NULL DEFAULT '',
 			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -687,6 +711,7 @@ func (s *MySQLStore) migrate(ctx context.Context) error {
 		{"user_profile", "search_pages", "ALTER TABLE user_profile ADD COLUMN search_pages INT NOT NULL DEFAULT 2 AFTER search_job_type"},
 		{"user_profile", "search_limit", "ALTER TABLE user_profile ADD COLUMN search_limit INT NOT NULL DEFAULT 60 AFTER search_pages"},
 		{"chat_threads", "read_time_text", "ALTER TABLE chat_threads ADD COLUMN read_time_text VARCHAR(64) NOT NULL DEFAULT '' AFTER last_time_text"},
+		{"chat_threads", "resolved_sig", "ALTER TABLE chat_threads ADD COLUMN resolved_sig VARCHAR(64) NOT NULL DEFAULT '' AFTER need_human"},
 		{"chat_threads", "created_at", "ALTER TABLE chat_threads ADD COLUMN created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER read_time_text"},
 	} {
 		var cnt int
@@ -935,9 +960,10 @@ func (s *MySQLStore) UpsertChat(ctx context.Context, c ChatThread) (ChatThread, 
 	if c.Stage == "" {
 		c.Stage = StageCommunicated
 	}
-	var oldMsg, oldStage string
+	var oldMsg, oldTime, oldStage, oldResolvedSig string
 	var oldUnread int
-	err := s.db.QueryRowContext(ctx, `SELECT last_message, unread_count, stage FROM chat_threads WHERE thread_key = ?`, c.ThreadKey).Scan(&oldMsg, &oldUnread, &oldStage)
+	err := s.db.QueryRowContext(ctx, `SELECT last_message, last_time_text, unread_count, stage, resolved_sig FROM chat_threads WHERE thread_key = ?`, c.ThreadKey).
+		Scan(&oldMsg, &oldTime, &oldUnread, &oldStage, &oldResolvedSig)
 	isNew := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !isNew {
 		return ChatThread{}, false, err
@@ -946,7 +972,23 @@ func (s *MySQLStore) UpsertChat(ctx context.Context, c ChatThread) (ChatThread, 
 	if !isNew {
 		mergedStage = mergeStage(oldStage, c.Stage)
 	}
-	changed := isNew || oldMsg != c.LastMessage || oldUnread != c.UnreadCount || oldStage != mergedStage
+	effMsg := firstNonEmpty(c.LastMessage, oldMsg)
+	effTime := firstNonEmpty(c.LastTimeText, oldTime)
+	effSig := chatMessageSig(effMsg, effTime)
+	effNeedHuman := c.NeedHuman
+	effUnread := c.UnreadCount
+	effResolvedSig := oldResolvedSig
+	if !isNew && oldResolvedSig != "" {
+		hrSentNew := c.LastSender != "me" && effSig != oldResolvedSig && (strings.TrimSpace(c.LastMessage) != "" || c.UnreadCount > 0)
+		if hrSentNew {
+			effResolvedSig = ""
+			effNeedHuman = c.NeedHuman || c.LastSender == "hr" || c.UnreadCount > 0
+		} else {
+			effNeedHuman = false
+			effUnread = 0
+		}
+	}
+	changed := isNew || oldMsg != effMsg || oldUnread != effUnread || oldStage != mergedStage
 
 	readTimeText := strings.TrimSpace(c.ReadTimeText)
 	if readTimeText == "" && stageRank(mergedStage) >= stageRank(StageRead) {
@@ -955,8 +997,8 @@ func (s *MySQLStore) UpsertChat(ctx context.Context, c ChatThread) (ChatThread, 
 
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO chat_threads
-		(thread_key, job_external_id, job_title, company, salary_text, city, job_url, hr_name, hr_title, stage, exchanged_contact, resume_sent, interview_time, last_message, last_sender, unread_count, intent, suggested_reply, need_human, last_time_text, read_time_text)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(thread_key, job_external_id, job_title, company, salary_text, city, job_url, hr_name, hr_title, stage, exchanged_contact, resume_sent, interview_time, last_message, last_sender, unread_count, intent, suggested_reply, need_human, resolved_sig, last_time_text, read_time_text)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 		job_external_id = IF(VALUES(job_external_id) <> '', VALUES(job_external_id), job_external_id),
 		job_title = IF(VALUES(job_title) <> '', VALUES(job_title), job_title),
@@ -976,11 +1018,12 @@ func (s *MySQLStore) UpsertChat(ctx context.Context, c ChatThread) (ChatThread, 
 		intent = VALUES(intent),
 		suggested_reply = VALUES(suggested_reply),
 		need_human = VALUES(need_human),
+		resolved_sig = VALUES(resolved_sig),
 		last_time_text = IF(VALUES(last_time_text) <> '', VALUES(last_time_text), last_time_text),
 		read_time_text = IF(read_time_text <> '', read_time_text, VALUES(read_time_text))`,
 		c.ThreadKey, c.JobExternalID, c.JobTitle, c.Company, c.SalaryText, c.City, c.JobURL,
 		c.HRName, c.HRTitle, mergedStage, c.ExchangedContact, c.ResumeSent, c.InterviewTime,
-		c.LastMessage, c.LastSender, c.UnreadCount, c.Intent, c.SuggestedReply, c.NeedHuman, c.LastTimeText, readTimeText,
+		effMsg, c.LastSender, effUnread, c.Intent, c.SuggestedReply, effNeedHuman, effResolvedSig, effTime, readTimeText,
 	)
 	if err != nil {
 		return ChatThread{}, false, err
@@ -996,28 +1039,26 @@ func (s *MySQLStore) UpsertChat(ctx context.Context, c ChatThread) (ChatThread, 
 }
 
 func (s *MySQLStore) ResolveChat(ctx context.Context, id int64, stage string) error {
-	var res sql.Result
+	var lastMsg, lastTime string
+	if err := s.db.QueryRowContext(ctx, `SELECT last_message, last_time_text FROM chat_threads WHERE id = ?`, id).Scan(&lastMsg, &lastTime); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	sig := chatMessageSig(lastMsg, lastTime)
 	var err error
 	nowCST := time.Now().In(chinaTZ).Format("01-02 15:04")
 	if stage != "" {
 		if stageRank(stage) >= stageRank(StageRead) {
-			res, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0, stage = ?, read_time_text = IF(read_time_text='', ?, read_time_text) WHERE id = ?`, stage, nowCST, id)
+			_, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0, resolved_sig = ?, stage = ?, read_time_text = IF(read_time_text='', ?, read_time_text) WHERE id = ?`, sig, stage, nowCST, id)
 		} else {
-			res, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0, stage = ? WHERE id = ?`, stage, id)
+			_, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0, resolved_sig = ?, stage = ? WHERE id = ?`, sig, stage, id)
 		}
 	} else {
-		res, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0 WHERE id = ?`, id)
+		_, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET need_human = FALSE, unread_count = 0, resolved_sig = ? WHERE id = ?`, sig, id)
 	}
-	if err != nil {
-		return err
-	}
-	if aff, _ := res.RowsAffected(); aff == 0 {
-		var exists int
-		if qErr := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_threads WHERE id = ?`, id).Scan(&exists); qErr == nil && exists == 0 {
-			return ErrNotFound
-		}
-	}
-	return nil
+	return err
 }
 
 func (s *MySQLStore) ListChats(ctx context.Context, stageFilter string, onlyUnread bool, limit int) ([]ChatThread, error) {
@@ -1316,4 +1357,9 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
+}
+
+func chatMessageSig(msg, timeText string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(msg) + "\x00" + strings.TrimSpace(timeText)))
+	return "v1:" + hex.EncodeToString(sum[:16])
 }
