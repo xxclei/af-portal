@@ -1,5 +1,5 @@
 // 运行在 af 求职看板页面（/job）：负责与看板前端握手并完成“一键绑定扩展”（免手工复制 URL 和 Token）。
-const BRIDGE_VERSION = "0.3.5";
+const BRIDGE_VERSION = "0.3.6";
 
 (function () {
   function announceReady() {

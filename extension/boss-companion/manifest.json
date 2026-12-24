@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "af BOSS直聘求职伴侣",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "只读同步 BOSS 直聘岗位、已沟通/已交换/约面进度到云端看板，并在风控熔断保护下低频执行已审批投递队列。",
   "permissions": [
     "storage",

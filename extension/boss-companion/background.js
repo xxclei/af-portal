@@ -395,10 +395,12 @@ async function runFollowupReadLoop({ targets, message }) {
       await sleep(3200);
     }
 
+    let lastSkipReason = "";
     for (let i = 0; i < targets.length && followupActive; i++) {
       const target = targets[i];
       const label = `${target.company || "未知"} · ${target.hrName || "HR"}`;
-      followupStatus = `正在追问 (${i + 1}/${targets.length})：${label}（已发 ${sent}，跳过 ${skipped}）...`;
+      const reasonHint = lastSkipReason ? ` · 最近跳过：${lastSkipReason}` : "";
+      followupStatus = `正在追问 (${i + 1}/${targets.length})：${label}（已发 ${sent}，跳过 ${skipped}${reasonHint}）...`;
 
       let res = null;
       try {
@@ -430,6 +432,7 @@ async function runFollowupReadLoop({ targets, message }) {
         sent++;
       } else {
         skipped++;
+        lastSkipReason = (res && res.reason) || "页面脚本未响应";
       }
 
       if (i + 1 < targets.length && followupActive) {
@@ -439,7 +442,8 @@ async function runFollowupReadLoop({ targets, message }) {
     }
 
     if (followupActive) {
-      followupStatus = `✓ 已读未回追问完成：成功发送 ${sent} 位，跳过 ${skipped} 位（共 ${targets.length} 位）`;
+      const reasonHint = skipped > 0 && lastSkipReason ? `（跳过原因：${lastSkipReason}）` : "";
+      followupStatus = `✓ 已读未回追问完成：成功发送 ${sent} 位，跳过 ${skipped} 位${reasonHint}（共 ${targets.length} 位）`;
     }
   } catch (err) {
     followupStatus = `✕ 追问中断：${err.message || String(err)}`;
