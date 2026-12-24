@@ -212,9 +212,16 @@ function ingestChatObject(raw) {
     /面试邀请|已接受面试|待面试/.test(lastMsg)
   );
 
-  const lastSender = raw.lastIsSelf === true || raw.lastMsgFromSelf === true || (raw.lastMessageInfo && raw.lastMessageInfo.fromSelf === true) || /^\[(已读|送达)\]/.test(lastMsg)
+  const lastIsSelfFlag = Boolean(
+    raw.lastIsSelf === true || raw.lastIsSelf === 1 || raw.lastIsSelf === "1" ||
+    raw.lastMsgFromSelf === true || raw.lastMsgFromSelf === 1 ||
+    (raw.lastMessageInfo && (raw.lastMessageInfo.fromSelf === true || raw.lastMessageInfo.fromSelf === 1)) ||
+    msgStatus === 1 || msgStatus === 2 ||
+    /^\[(已读|送达)\]/.test(lastMsg)
+  );
+  const lastSender = lastIsSelfFlag
     ? "me"
-    : (lastMsg ? "hr" : (prev.last_sender || "unknown"));
+    : (lastMsg ? (prev.last_sender === "me" && lastMsg === prev.last_message ? "me" : "hr") : (prev.last_sender || "unknown"));
 
   let stage = prev.stage || "communicated";
   if (hasInterview) stage = "interview";

@@ -531,6 +531,9 @@ func (h *Handler) handleSyncChats(w http.ResponseWriter, r *http.Request) {
 		}
 		salText := strings.TrimSpace(DecodeBossFont(string(in.SalaryText)))
 		lastMsg := strings.TrimSpace(DecodeBossFont(string(in.LastMessage)))
+		if strings.HasPrefix(lastMsg, "[已读]") || strings.HasPrefix(lastMsg, "[送达]") || strings.HasPrefix(lastMsg, "您好，我是") || strings.HasPrefix(lastMsg, "你好，我是") {
+			sender = "me"
+		}
 		company := strings.TrimSpace(DecodeBossFont(string(in.Company)))
 		hrName := strings.TrimSpace(DecodeBossFont(string(in.HRName)))
 		jobTitle := CleanJobTitle(string(in.JobTitle), salText)

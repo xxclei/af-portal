@@ -1050,7 +1050,7 @@
     }
 
     // ---------- Chrome 扩展探测与一键绑定 ----------
-    var EXPECTED_EXT_VERSION = "0.3.6";
+    var EXPECTED_EXT_VERSION = "0.3.7";
     var extDetected = false;
     var extVersion = "";
     var extBoundOrigin = "";
@@ -1181,7 +1181,10 @@
     }
     function getReadNoReplyTargets(list) {
       return (list || []).filter(function(c){
-        return c.stage === "read" && c.last_sender === "me" && !c.need_human && (!c.unread_count || c.unread_count === 0);
+        if (c.stage !== "read" || c.need_human || (c.unread_count && c.unread_count > 0)) return false;
+        var msg = String(c.last_message || "");
+        var looksLikeSelf = c.last_sender === "me" || c.last_sender === "unknown" || !msg || /^(\[已读\]|\[送达\]|您好，我是|你好，我是)/.test(msg);
+        return looksLikeSelf;
       });
     }
     function updateFollowupReadBtn() {
