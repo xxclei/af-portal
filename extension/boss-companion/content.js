@@ -171,18 +171,40 @@ function ingestChatObject(raw) {
   const prev = cachedChats.get(key) || {};
 
   const lastMsg = str(raw.lastText || raw.lastMsg || raw.lastMessage) || prev.last_message || "";
-  const msgStatus = Number(raw.lastMsgStatus ?? (raw.lastMessageInfo && raw.lastMessageInfo.status) ?? raw.readStatus ?? 0);
+  const msgStatus = Number(
+    raw.lastMsgStatus ??
+    (raw.lastMessageInfo && raw.lastMessageInfo.status) ??
+    raw.readStatus ??
+    raw.lastMessageStatus ??
+    0
+  );
   const isRead = Boolean(
-    msgStatus === 2 || raw.isRead === true || raw.bothRead === true ||
+    msgStatus === 2 ||
+    raw.isRead === true ||
+    raw.bothRead === true ||
+    raw.readFlag === 1 ||
+    (raw.lastMessageInfo && (raw.lastMessageInfo.read === true || raw.lastMessageInfo.status === 2)) ||
     /\[已读\]/.test(lastMsg)
   );
+  // 严格判定已交换联系/发简历（不再误用 relationType === 2，该值在 BOSS 中仅代表普通沟通关系）
   const hasWechatOrPhone = Boolean(
-    raw.bothExchange || raw.wechatExchange || raw.phoneExchange ||
-    raw.hasWechat || raw.hasPhone || raw.isExchange || raw.relationType === 2 ||
-    /已交换微信|已交换电话|同意了.*微信|同意了.*电话/.test(lastMsg)
+    raw.bothExchange === true ||
+    raw.wechatExchange === true ||
+    raw.phoneExchange === true ||
+    raw.exchangeWechat === 1 ||
+    raw.exchangePhone === 1 ||
+    /已交换微信|已交换电话|同意了.*微信|同意了.*电话|微信号[:：]/.test(lastMsg)
   );
-  const resumeSent = Boolean(raw.resumeSent || raw.hasSendResume || /已发送.*简历|附件简历/.test(lastMsg));
-  const hasInterview = Boolean(raw.hasInterview || raw.interviewId || /面试邀请|已接受面试|待面试/.test(lastMsg));
+  const resumeSent = Boolean(
+    raw.resumeSent === true ||
+    raw.hasSendResume === true ||
+    /已发送.*简历|发送了附件简历|附件简历已发送/.test(lastMsg)
+  );
+  const hasInterview = Boolean(
+    raw.hasInterview === true ||
+    (raw.interviewId && Number(raw.interviewId) > 0) ||
+    /面试邀请|已接受面试|待面试/.test(lastMsg)
+  );
 
   const lastSender = raw.lastIsSelf === true || raw.lastMsgFromSelf === true || (raw.lastMessageInfo && raw.lastMessageInfo.fromSelf === true) || /^\[(已读|送达)\]/.test(lastMsg)
     ? "me"
@@ -191,7 +213,7 @@ function ingestChatObject(raw) {
   let stage = prev.stage || "communicated";
   if (hasInterview) stage = "interview";
   else if (hasWechatOrPhone || resumeSent) stage = "exchanged";
-  else if (raw.relationType === 4 || /不太合适|已结束/.test(lastMsg)) stage = "rejected";
+  else if (/不太合适|已结束/.test(lastMsg)) stage = "rejected";
   else if (isRead) stage = "read";
 
   const jobId = str(raw.encryptJobId) || prev.job_external_id || "";
@@ -599,20 +621,30 @@ function stageWeight(s) {
 }
 
 function detectDOMReadMarkers(list) {
-  // 不依赖 BOSS 任何具体 CSS class 名：直接扫描屏幕上所有 [已读] / [送达] 文本标签，
+  // 不依赖 BOSS 固定容器 class：同时扫描文本含 [已读]/[送达] 的节点以及 class 含 read 的状态标签，
   // 向上溯源到所在好友项卡片文本，与 list 中的 HR 姓名/公司精准匹配！
   const readCards = [];
   const deliveredCards = [];
+  const exchangedCards = [];
   const nodes = document.querySelectorAll("span, em, i, b, p, div");
   for (const el of nodes) {
-    if (el.children.length > 2) continue;
+    if (el.children.length > 3) continue;
     const t = str(el.textContent);
-    if (t !== "[已读]" && t !== "[送达]" && !t.startsWith("[已读]") && !t.startsWith("[送达]")) continue;
+    const cls = String(el.className || "").toLowerCase();
+    const isReadNode =
+      t.includes("[已读]") ||
+      t === "已读" ||
+      (cls.includes("read") && !cls.includes("unread") && !t.includes("未读") && t.length <= 12);
+    const isDeliveredNode = t.includes("[送达]") || t === "送达";
+    const isExchangedNode = /已交换微信|已交换电话|同意了.*微信|同意了.*电话/.test(t);
+    if (!isReadNode && !isDeliveredNode && !isExchangedNode) continue;
+
     let box = el.parentElement;
-    for (let depth = 0; depth < 6 && box && box !== document.body; depth++) {
+    for (let depth = 0; depth < 7 && box && box !== document.body; depth++) {
       const boxText = str(box.textContent);
-      if (boxText.length >= 12 && boxText.length <= 450) {
-        if (t.includes("[已读]")) readCards.push(boxText);
+      if (boxText.length >= 12 && boxText.length <= 500) {
+        if (isExchangedNode) exchangedCards.push(boxText);
+        else if (isReadNode) readCards.push(boxText);
         else deliveredCards.push(boxText);
         break;
       }
@@ -622,8 +654,11 @@ function detectDOMReadMarkers(list) {
 
   for (const c of list) {
     if (!c.hr_name) continue;
-    const matchCard = (cards) => cards.some((txt) => txt.includes(c.hr_name) && (!c.company || txt.includes(c.company.slice(0, 4))));
-    if (matchCard(readCards)) {
+    const matchCard = (cards) => cards.some((txt) => txt.includes(c.hr_name) && (!c.company || txt.includes(c.company.slice(0, 3))));
+    if (matchCard(exchangedCards)) {
+      if (stageWeight("exchanged") > stageWeight(c.stage)) c.stage = "exchanged";
+      c.exchanged_contact = true;
+    } else if (matchCard(readCards)) {
       if (stageWeight("read") > stageWeight(c.stage)) c.stage = "read";
       c.last_sender = "me";
     } else if (matchCard(deliveredCards)) {
