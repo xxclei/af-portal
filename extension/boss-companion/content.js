@@ -468,12 +468,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "PING_CONTENT") {
+    sendResponse({ ok: true });
+    return;
+  }
+
   if (msg.type === "SEND_CHAT_FOLLOWUP") {
     sendFollowupToChatTarget({
       company: str(msg.company),
       hrName: str(msg.hrName),
       message: str(msg.message)
-    }).then(sendResponse);
+    })
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, reason: "脚本异常: " + ((err && err.message) || String(err)) }));
     return true;
   }
 

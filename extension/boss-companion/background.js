@@ -388,6 +388,18 @@ async function runFollowupReadLoop({ targets, message }) {
     if (existing.length > 0) {
       tabId = existing[0].id;
       await chrome.tabs.update(tabId, { active: true });
+      // 检测旧标签页是否因扩展刚刷新而断联，断联则自动刷新标签页重新注入新版脚本
+      let alive = false;
+      try {
+        const pong = await chrome.tabs.sendMessage(tabId, { type: "PING_CONTENT" });
+        alive = Boolean(pong && pong.ok);
+      } catch (_) {}
+      if (!alive) {
+        followupStatus = "检测到 BOSS 沟通页为旧会话，正在自动刷新页面以注入新版脚本...";
+        await chrome.tabs.reload(tabId);
+        await waitTabComplete(tabId, 20000);
+        await sleep(3200);
+      }
     } else {
       const t = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/chat", active: true });
       tabId = t.id;
