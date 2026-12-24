@@ -13,11 +13,47 @@ import (
 	"time"
 )
 
-var reSalaryRange = regexp.MustCompile(`(\d+)\s*[-~至]\s*(\d+)\s*[kK]`)
+var (
+	reSalaryRange = regexp.MustCompile(`(\d+)\s*[-~至]\s*(\d+)\s*[kK]`)
+	reTrailingSal = regexp.MustCompile(`[\s]*\d+\s*[-~至]\s*\d+\s*[kK](?:\s*[·•.]\s*\d+\s*薪)?\s*$`)
+)
+
+// DecodeBossFont 将 BOSS 直聘字体反爬的 Unicode 私有区码位（U+E031..U+E03A）还原为标准 ASCII 数字 0..9。
+func DecodeBossFont(s string) string {
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	changed := false
+	for _, r := range s {
+		if r >= 0xE031 && r <= 0xE03A {
+			b.WriteByte(byte('0' + (r - 0xE031)))
+			changed = true
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	if !changed {
+		return s
+	}
+	return b.String()
+}
+
+// CleanJobTitle 还原标题中的 BOSS 字体编码，并剥离 DOM 抓取时末尾粘连的薪资文本（如 "18-25K·14薪"）。
+func CleanJobTitle(title, salary string) string {
+	t := strings.TrimSpace(DecodeBossFont(title))
+	sal := strings.TrimSpace(DecodeBossFont(salary))
+	if sal != "" && strings.HasSuffix(t, sal) {
+		t = strings.TrimSpace(strings.TrimSuffix(t, sal))
+	}
+	t = strings.TrimSpace(reTrailingSal.ReplaceAllString(t, ""))
+	return t
+}
 
 // ParseSalaryK 从 BOSS 薪资文本（如 "20-35K·14薪"）解析最低与最高月薪（单位 K）。
 func ParseSalaryK(text string) (int, int) {
-	m := reSalaryRange.FindStringSubmatch(text)
+	m := reSalaryRange.FindStringSubmatch(DecodeBossFont(text))
 	if len(m) != 3 {
 		return 0, 0
 	}

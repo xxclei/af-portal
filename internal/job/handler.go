@@ -286,7 +286,8 @@ func (h *Handler) handleSyncJobs(w http.ResponseWriter, r *http.Request) {
 		Jobs []SyncJobInput `json:"jobs"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+		h.logger.Warn("sync_jobs_decode_failed", "err", err)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json: " + err.Error()})
 		return
 	}
 	profile, err := h.store.GetProfile(r.Context())
@@ -305,28 +306,30 @@ func (h *Handler) handleSyncJobs(w http.ResponseWriter, r *http.Request) {
 		if extID == "" {
 			continue
 		}
-		lo, hi := ParseSalaryK(in.SalaryText)
+		salText := strings.TrimSpace(DecodeBossFont(in.SalaryText))
+		cleanTitle := CleanJobTitle(in.Title, salText)
+		lo, hi := ParseSalaryK(salText)
 		initStatus := StatusNew
 		if in.AlreadyChatted {
 			initStatus = StatusApplied
 		}
 		saved, isNew, err := h.store.UpsertJob(r.Context(), Job{
 			ExternalID:   extID,
-			Title:        strings.TrimSpace(in.Title),
-			Company:      strings.TrimSpace(in.Company),
-			CompanyScale: strings.TrimSpace(in.CompanyScale),
-			SalaryText:   strings.TrimSpace(in.SalaryText),
+			Title:        cleanTitle,
+			Company:      strings.TrimSpace(DecodeBossFont(in.Company)),
+			CompanyScale: strings.TrimSpace(DecodeBossFont(in.CompanyScale)),
+			SalaryText:   salText,
 			SalaryMinK:   lo,
 			SalaryMaxK:   hi,
-			City:         strings.TrimSpace(in.City),
-			Experience:   strings.TrimSpace(in.Experience),
-			Degree:       strings.TrimSpace(in.Degree),
-			HRName:       strings.TrimSpace(in.HRName),
-			HRTitle:      strings.TrimSpace(in.HRTitle),
-			HRActive:     strings.TrimSpace(in.HRActive),
+			City:         strings.TrimSpace(DecodeBossFont(in.City)),
+			Experience:   strings.TrimSpace(DecodeBossFont(in.Experience)),
+			Degree:       strings.TrimSpace(DecodeBossFont(in.Degree)),
+			HRName:       strings.TrimSpace(DecodeBossFont(in.HRName)),
+			HRTitle:      strings.TrimSpace(DecodeBossFont(in.HRTitle)),
+			HRActive:     strings.TrimSpace(DecodeBossFont(in.HRActive)),
 			JobURL:       strings.TrimSpace(in.JobURL),
-			Description:  strings.TrimSpace(in.Description),
-			Tags:         strings.TrimSpace(in.Tags),
+			Description:  strings.TrimSpace(DecodeBossFont(in.Description)),
+			Tags:         strings.TrimSpace(DecodeBossFont(in.Tags)),
 			Status:       initStatus,
 		})
 		if err != nil {
@@ -508,7 +511,8 @@ func (h *Handler) handleSyncChats(w http.ResponseWriter, r *http.Request) {
 		Chats []SyncChatInput `json:"chats"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json"})
+		h.logger.Warn("sync_jobs_decode_failed", "err", err)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_json: " + err.Error()})
 		return
 	}
 	synced, alerted := 0, 0
@@ -524,29 +528,31 @@ func (h *Handler) handleSyncChats(w http.ResponseWriter, r *http.Request) {
 		if sender == "" {
 			sender = "unknown"
 		}
-		intent, needHuman, draft := ClassifyChatIntent(sender, in.LastMessage)
+		salText := strings.TrimSpace(DecodeBossFont(in.SalaryText))
+		lastMsg := strings.TrimSpace(DecodeBossFont(in.LastMessage))
+		intent, needHuman, draft := ClassifyChatIntent(sender, lastMsg)
 		stage := inferChatStage(in, intent)
 		saved, changed, err := h.store.UpsertChat(r.Context(), ChatThread{
 			ThreadKey:        key,
 			JobExternalID:    strings.TrimSpace(in.JobExternalID),
-			JobTitle:         strings.TrimSpace(in.JobTitle),
-			Company:          strings.TrimSpace(in.Company),
-			SalaryText:       strings.TrimSpace(in.SalaryText),
-			City:             strings.TrimSpace(in.City),
+			JobTitle:         CleanJobTitle(in.JobTitle, salText),
+			Company:          strings.TrimSpace(DecodeBossFont(in.Company)),
+			SalaryText:       salText,
+			City:             strings.TrimSpace(DecodeBossFont(in.City)),
 			JobURL:           strings.TrimSpace(in.JobURL),
-			HRName:           strings.TrimSpace(in.HRName),
-			HRTitle:          strings.TrimSpace(in.HRTitle),
+			HRName:           strings.TrimSpace(DecodeBossFont(in.HRName)),
+			HRTitle:          strings.TrimSpace(DecodeBossFont(in.HRTitle)),
 			Stage:            stage,
 			ExchangedContact: in.ExchangedContact || stage == StageExchanged,
 			ResumeSent:       in.ResumeSent,
-			InterviewTime:    strings.TrimSpace(in.InterviewTime),
-			LastMessage:      strings.TrimSpace(in.LastMessage),
+			InterviewTime:    strings.TrimSpace(DecodeBossFont(in.InterviewTime)),
+			LastMessage:      lastMsg,
 			LastSender:       sender,
 			UnreadCount:      in.UnreadCount,
 			Intent:           intent,
 			SuggestedReply:   draft,
 			NeedHuman:        needHuman,
-			LastTimeText:     strings.TrimSpace(in.LastTimeText),
+			LastTimeText:     strings.TrimSpace(DecodeBossFont(in.LastTimeText)),
 		})
 		if err != nil {
 			continue

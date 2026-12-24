@@ -182,3 +182,19 @@ func TestJobSyncScoreQueueAndCircuitBreaker(t *testing.T) {
 		t.Fatalf("report success failed: %d", rec.Code)
 	}
 }
+
+func TestDecodeBossFontAndCleanTitle(t *testing.T) {
+	rawSal := "\uE032\uE036-\uE033\uE036K·\uE032\uE035薪"
+	gotSal := DecodeBossFont(rawSal)
+	if gotSal != "15-25K·14薪" {
+		t.Fatalf("DecodeBossFont want 15-25K·14薪, got %q", gotSal)
+	}
+	lo, hi := ParseSalaryK(rawSal)
+	if lo != 15 || hi != 25 {
+		t.Fatalf("ParseSalaryK want 15,25 got %d,%d", lo, hi)
+	}
+	gotTitle := CleanJobTitle("平台工程师（Platform Infra）\uE032\uE039-\uE033\uE036K", "\uE032\uE039-\uE033\uE036K")
+	if gotTitle != "平台工程师（Platform Infra）" {
+		t.Fatalf("CleanJobTitle got %q", gotTitle)
+	}
+}

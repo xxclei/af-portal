@@ -102,7 +102,7 @@
     .btn.danger { background: var(--err-soft); color: var(--err); border-color: rgba(248, 113, 113, 0.35); }
     .btn.sm { padding: 4px 10px; font-size: 0.78rem; }
 
-    main { max-width: 1240px; width: 100%; margin: 0 auto; padding: 24px 22px 56px; flex: 1; }
+    main { max-width: 1440px; width: 100%; margin: 0 auto; padding: 24px 22px 56px; flex: 1; }
 
     /* Auth Gate */
     .auth-card {
@@ -148,17 +148,44 @@
     input.ipt:focus, select.ipt:focus, textarea.ipt:focus { border-color: var(--accent); }
     textarea.ipt { width: 100%; min-height: 110px; resize: vertical; }
 
-    .job-list { display: flex; flex-direction: column; gap: 12px; }
-    .job-item {
-      padding: 16px 18px; border-radius: 14px; background: var(--bg-soft); border: 1px solid var(--border);
+    .job-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 14px;
+      align-items: stretch;
     }
-    .job-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-    .job-title { font-size: 1.04rem; font-weight: 800; }
-    .job-salary { color: var(--warn); font-weight: 800; margin-left: 8px; }
-    .job-meta { font-size: 0.8rem; color: var(--muted); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .job-item {
+      display: flex;
+      flex-direction: column;
+      padding: 15px 16px;
+      border-radius: 14px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      transition: border-color 0.16s ease, transform 0.16s ease;
+    }
+    .job-item:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .job-head-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .company-primary {
+      font-size: 1.04rem;
+      font-weight: 800;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .job-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .job-title { font-size: 0.92rem; font-weight: 700; color: var(--text-secondary); }
+    .job-salary { color: var(--warn); font-weight: 800; font-size: 0.94rem; white-space: nowrap; }
+    .job-meta { font-size: 0.78rem; color: var(--muted); margin-top: 4px; display: flex; gap: 8px; flex-wrap: wrap; }
     .badge {
-      display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
-      background: var(--bg-card); border: 1px solid var(--border);
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700;
+      background: var(--bg-card); border: 1px solid var(--border); white-space: nowrap;
     }
     .badge.high { color: var(--ok); background: var(--ok-soft); border-color: rgba(34, 197, 94, 0.35); }
     .badge.mid { color: var(--warn); background: var(--warn-soft); }
@@ -166,14 +193,15 @@
     .badge.info { color: var(--accent); background: var(--accent-soft); }
 
     .ai-box {
-      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
-      background: var(--bg-card); border: 1px solid var(--border); font-size: 0.84rem;
+      margin-top: 10px; padding: 9px 11px; border-radius: 10px; flex: 1;
+      background: var(--bg-card); border: 1px solid var(--border); font-size: 0.8rem;
+      display: flex; flex-direction: column; gap: 6px;
     }
     .greeting-edit {
-      width: 100%; margin-top: 8px; background: var(--input-bg); border: 1px solid var(--border);
-      border-radius: 9px; padding: 8px 10px; font-size: 0.83rem; min-height: 54px; resize: vertical;
+      width: 100%; background: var(--input-bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 9px; font-size: 0.79rem; min-height: 52px; resize: vertical;
     }
-    .job-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+    .job-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
 
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 14px; }
     .field label { display: block; font-size: 0.8rem; color: var(--muted); font-weight: 600; margin-bottom: 5px; }
@@ -467,30 +495,31 @@
       box.innerHTML = list.map(function(j){
         var scoreCls = j.ai_score >= 75 ? "high" : (j.ai_score >= 55 ? "mid" : "low");
         return '<div class="job-item">' +
-          '<div class="job-top">' +
-            '<div>' +
-              '<span class="job-title">' + esc(j.title) + '</span>' +
-              '<span class="job-salary">' + esc(j.salary_text) + '</span>' +
-              '<div class="job-meta">' +
-                '<span>' + esc(j.company) + (j.company_scale ? ' · ' + esc(j.company_scale) : '') + '</span>' +
-                '<span>' + esc(j.city) + ' · ' + esc(j.experience) + '</span>' +
-                '<span>HR：' + esc(j.hr_name) + ' ' + esc(j.hr_title) + (j.hr_active ? ' (' + esc(j.hr_active) + ')' : '') + '</span>' +
-              '</div>' +
-            '</div>' +
-            '<div style="display:flex;gap:6px;align-items:center;">' +
-              '<span class="badge ' + scoreCls + '">匹配 ' + j.ai_score + ' 分</span>' +
+          '<div class="job-head-row">' +
+            '<div class="company-primary" title="' + esc(j.company) + '">' + esc(j.company || "未知公司") + '</div>' +
+            '<div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">' +
+              '<span class="badge ' + scoreCls + '">' + j.ai_score + '分</span>' +
               '<span class="badge info">' + esc(j.status) + '</span>' +
             '</div>' +
           '</div>' +
+          '<div class="job-top">' +
+            '<span class="job-title">' + esc(j.title) + '</span>' +
+            '<span class="job-salary">' + esc(j.salary_text) + '</span>' +
+          '</div>' +
+          '<div class="job-meta">' +
+            (j.company_scale ? '<span>' + esc(j.company_scale) + '</span>' : '') +
+            '<span>' + esc(j.city) + (j.experience ? ' · ' + esc(j.experience) : '') + '</span>' +
+            '<span>HR：' + esc(j.hr_name) + (j.hr_active ? ' (' + esc(j.hr_active) + ')' : '') + '</span>' +
+          '</div>' +
           '<div class="ai-box">' +
-            '<div><strong>AI 评估：</strong>' + esc(j.ai_reason || j.filter_reason || "待评估") + '</div>' +
+            '<div><strong>AI：</strong>' + esc(j.ai_reason || j.filter_reason || "待评估") + '</div>' +
             '<textarea class="greeting-edit" id="greet-' + j.id + '" placeholder="可编辑定制打招呼语...">' + esc(j.ai_greeting) + '</textarea>' +
           '</div>' +
           '<div class="job-actions">' +
-            '<button class="btn ok sm" onclick="queueJob(' + j.id + ')">加入待投队列</button>' +
-            '<button class="btn sm" onclick="rescoreJob(' + j.id + ')">重新评分</button>' +
-            (j.job_url ? '<a class="btn sm" href="' + esc(j.job_url) + '" target="_blank" rel="noopener">打开原岗位 ↗</a>' : '') +
-            '<button class="btn sm" onclick="setJobStatus(' + j.id + ',\'interview\')">标记面试</button>' +
+            '<button class="btn ok sm" onclick="queueJob(' + j.id + ')">加入待投</button>' +
+            '<button class="btn sm" onclick="rescoreJob(' + j.id + ')">重评</button>' +
+            (j.job_url ? '<a class="btn sm" href="' + esc(j.job_url) + '" target="_blank" rel="noopener">原岗 ↗</a>' : '') +
+            '<button class="btn sm" onclick="setJobStatus(' + j.id + ',\'interview\')">约面</button>' +
             '<button class="btn danger sm" onclick="setJobStatus(' + j.id + ',\'rejected\')">忽略</button>' +
           '</div>' +
         '</div>';
@@ -541,16 +570,21 @@
         if (c.interview_time) extraBadges += '<span class="badge high">面试：' + esc(c.interview_time) + '</span>';
         var intentBadge = c.need_human ? '<span class="badge low">需人工处理 · ' + esc(c.intent) + '</span>' : '';
         return '<div class="job-item">' +
+          '<div class="job-head-row">' +
+            '<div class="company-primary" title="' + esc(c.company) + '">' + esc(c.company || "未知公司") + '</div>' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;flex-shrink:0;">' + stageBadge + (c.unread_count > 0 ? '<span class="badge high">未读 ' + c.unread_count + '</span>' : '') + '</div>' +
+          '</div>' +
           '<div class="job-top">' +
-            '<div><strong>' + esc(c.company) + ' · ' + esc(c.job_title) + (c.salary_text ? ' <span class="job-salary">' + esc(c.salary_text) + '</span>' : '') + '</strong>' +
-            '<div class="job-meta"><span>HR：' + esc(c.hr_name) + ' ' + esc(c.hr_title) + '</span>' + (c.city ? '<span>' + esc(c.city) + '</span>' : '') + '<span>' + esc(c.last_time_text) + '</span></div></div>' +
-            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + stageBadge + extraBadges + (c.unread_count > 0 ? '<span class="badge high">未读 ' + c.unread_count + '</span>' : '') + intentBadge + '</div>' +
+            '<span class="job-title">' + esc(c.job_title || "沟通中职位") + '</span>' +
+            (c.salary_text ? '<span class="job-salary">' + esc(c.salary_text) + '</span>' : '') +
           '</div>' +
+          '<div class="job-meta"><span>HR：' + esc(c.hr_name) + ' ' + esc(c.hr_title) + '</span>' + (c.city ? '<span>' + esc(c.city) + '</span>' : '') + '<span>' + esc(c.last_time_text) + '</span></div>' +
+          '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">' + extraBadges + intentBadge + '</div>' +
           '<div class="ai-box">' +
-            '<div><strong>最新消息（' + esc(c.last_sender) + '）：</strong>' + esc(c.last_message) + '</div>' +
-            (c.suggested_reply ? '<div style="margin-top:6px;color:var(--muted);"><strong>建议回复草稿：</strong>' + esc(c.suggested_reply) + '</div>' : '') +
+            '<div><strong>最新（' + esc(c.last_sender) + '）：</strong>' + esc(c.last_message) + '</div>' +
+            (c.suggested_reply ? '<div style="color:var(--muted);"><strong>草稿：</strong>' + esc(c.suggested_reply) + '</div>' : '') +
           '</div>' +
-          (c.job_url ? '<div class="job-actions"><a class="btn sm" href="' + esc(c.job_url) + '" target="_blank" rel="noopener">打开岗位详情 ↗</a></div>' : '') +
+          (c.job_url ? '<div class="job-actions"><a class="btn sm" href="' + esc(c.job_url) + '" target="_blank" rel="noopener">岗位详情 ↗</a></div>' : '') +
         '</div>';
       }).join("");
     }

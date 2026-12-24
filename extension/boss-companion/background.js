@@ -86,6 +86,18 @@ async function handleMessage(msg) {
       const res = await callBackend("/job/api/sync/chats", "POST", { chats: collected.chats || [] });
       return { ok: true, collected: (collected.chats || []).length, server: res };
     }
+    case "AUTO_SYNC_JOBS": {
+      const { apiToken } = await getConfig();
+      if (!apiToken || !Array.isArray(msg.jobs) || msg.jobs.length === 0) return { ok: true, skipped: true };
+      const res = await callBackend("/job/api/sync/jobs", "POST", { jobs: msg.jobs });
+      return { ok: true, server: res };
+    }
+    case "AUTO_SYNC_CHATS": {
+      const { apiToken } = await getConfig();
+      if (!apiToken || !Array.isArray(msg.chats) || msg.chats.length === 0) return { ok: true, skipped: true };
+      const res = await callBackend("/job/api/sync/chats", "POST", { chats: msg.chats });
+      return { ok: true, server: res };
+    }
     case "START_RUNNER": {
       if (runnerActive) return { ok: true, runnerActive, runnerStatus };
       const tab = await getActiveBossTab();
