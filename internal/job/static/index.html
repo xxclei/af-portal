@@ -929,10 +929,21 @@
     }
 
     // ---------- Chrome 扩展探测与一键绑定 ----------
-    var EXPECTED_EXT_VERSION = "0.3.1";
+    var EXPECTED_EXT_VERSION = "0.3.2";
     var extDetected = false;
     var extVersion = "";
     var extBoundOrigin = "";
+
+    function applyChatPollUI(mins) {
+      var n = Number(mins) || 0;
+      var sel = document.getElementById("chat-poll-min");
+      if (sel) sel.value = String(n);
+      try { localStorage.setItem("af-chat-poll-min", String(n)); } catch (_) {}
+      var cEl = document.getElementById("chat-auto-status");
+      if (cEl && (!cEl.textContent || cEl.textContent.indexOf("可一键后台") >= 0 || cEl.textContent.indexOf("定时自动同步") >= 0 || cEl.textContent.indexOf("自动同步沟通") >= 0)) {
+        cEl.textContent = n > 0 ? ("已开启每 " + n + " 分钟定时自动同步沟通进度") : "可一键后台自动滚屏全量采集，也可开启定时巡检自动更新";
+      }
+    }
 
     function updateExtUI() {
       var badge = document.getElementById("ext-status-badge");
@@ -975,6 +986,15 @@
         extVersion = ev.data.extVersion || "";
         extBoundOrigin = ev.data.boundServerUrl || "";
         updateExtUI();
+        if (ev.data.hasIntervalMin && typeof ev.data.intervalMin === "number") {
+          applyChatPollUI(ev.data.intervalMin);
+        } else {
+          var savedMin = Number(localStorage.getItem("af-chat-poll-min") || "0") || 0;
+          if (savedMin >= 5) {
+            window.postMessage({ source: "af-job-portal", type: "SET_AUTO_CHAT_POLL", intervalMin: savedMin }, location.origin);
+          }
+        }
+        window.postMessage({ source: "af-job-portal", type: "GET_AUTO_CHAT_STATUS" }, location.origin);
       } else if (ev.data.type === "BIND_RESULT") {
         if (ev.data.ok) {
           extDetected = true;
@@ -999,9 +1019,8 @@
       } else if (ev.data.type === "CHAT_SYNC_STATUS") {
         var cEl = document.getElementById("chat-auto-status");
         if (cEl && ev.data.status) cEl.textContent = ev.data.status;
-        var sel = document.getElementById("chat-poll-min");
-        if (sel && typeof ev.data.intervalMin === "number") {
-          sel.value = String(ev.data.intervalMin);
+        if (ev.data.ok !== false && ev.data.hasIntervalMin && typeof ev.data.intervalMin === "number") {
+          applyChatPollUI(ev.data.intervalMin);
         }
         if (!ev.data.active && chatSyncPollTimer) {
           clearInterval(chatSyncPollTimer);
@@ -1027,13 +1046,14 @@
     }
 
     function setAutoChatPoll(val) {
+      var mins = Number(val) || 0;
+      applyChatPollUI(mins);
       if (!extDetected) {
-        showToast("请先在 Chrome 加载并绑定扩展");
+        showToast("已本地保存定时设置，待扩展连接后自动生效");
         return;
       }
-      var mins = Number(val) || 0;
       window.postMessage({ source: "af-job-portal", type: "SET_AUTO_CHAT_POLL", intervalMin: mins }, location.origin);
-      showToast(mins > 0 ? ("已开启每 " + mins + " 分钟自动后台同步沟通") : "已关闭定时自动同步");
+      showToast(mins > 0 ? ("已保存：每 " + mins + " 分钟自动后台同步沟通") : "已保存：关闭定时自动同步");
     }
 
     function pingExtension() {
@@ -1068,6 +1088,10 @@
     }
 
     (async function init(){
+      try {
+        var savedPoll = localStorage.getItem("af-chat-poll-min");
+        if (savedPoll !== null) applyChatPollUI(Number(savedPoll) || 0);
+      } catch (_) {}
       pingExtension();
       var st = await fetch("/job/api/auth/status").then(function(r){ return r.json(); });
       if (st.authenticated) {

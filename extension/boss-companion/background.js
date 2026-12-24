@@ -80,7 +80,14 @@ async function handleMessage(msg) {
   switch (msg.type) {
     case "GET_BINDING_STATUS": {
       const { serverUrl, apiToken } = await getConfig();
-      return { ok: true, serverUrl, hasToken: Boolean(apiToken) };
+      const d = await chrome.storage.local.get(["autoChatPollMin"]);
+      return {
+        ok: true,
+        serverUrl,
+        hasToken: Boolean(apiToken),
+        hasIntervalMin: d && d.autoChatPollMin !== undefined,
+        intervalMin: Number(d && d.autoChatPollMin) || 0
+      };
     }
     case "SAVE_BINDING": {
       const serverUrl = String(msg.serverUrl || "").trim().replace(/\/+$/, "");
@@ -202,25 +209,32 @@ async function handleMessage(msg) {
       return { ok: true, active: searchActive, status: searchStatus, totalSynced: searchTotalSynced };
     }
     case "START_AUTO_CHAT_SYNC": {
+      const d = await chrome.storage.local.get(["autoChatPollMin"]);
+      const curMin = Number(d && d.autoChatPollMin) || 0;
+      const hasMin = Boolean(d && d.autoChatPollMin !== undefined);
       if (chatSyncActive) {
-        return { ok: true, active: true, status: chatSyncStatus, lastSyncedAt: chatLastSyncedAt };
+        return { ok: true, active: true, status: chatSyncStatus, intervalMin: curMin, hasIntervalMin: hasMin, lastSyncedAt: chatLastSyncedAt };
       }
       const maxScrolls = Math.min(12, Math.max(2, Number(msg.maxScrolls) || 8));
       chatSyncStatus = "正在后台打开 BOSS 沟通与面试页并自动滚动采集...";
       runAutoChatSync({ maxScrolls, trigger: "一键全量同步" });
-      return { ok: true, active: true, status: chatSyncStatus, lastSyncedAt: chatLastSyncedAt };
+      return { ok: true, active: true, status: chatSyncStatus, intervalMin: curMin, hasIntervalMin: hasMin, lastSyncedAt: chatLastSyncedAt };
     }
     case "SET_AUTO_CHAT_POLL": {
       const mins = Number(msg.intervalMin) || 0;
       await chrome.storage.local.set({ autoChatPollMin: mins });
-      await chrome.alarms.clear(CHAT_POLL_ALARM);
+      if (chrome.alarms) {
+        await chrome.alarms.clear(CHAT_POLL_ALARM);
+        if (mins >= 5) {
+          chrome.alarms.create(CHAT_POLL_ALARM, { periodInMinutes: mins });
+        }
+      }
       if (mins >= 5) {
-        chrome.alarms.create(CHAT_POLL_ALARM, { periodInMinutes: mins });
         chatSyncStatus = `已开启每 ${mins} 分钟自动同步沟通与约面进度`;
       } else {
         chatSyncStatus = "已关闭定时自动同步";
       }
-      return { ok: true, intervalMin: mins, status: chatSyncStatus, lastSyncedAt: chatLastSyncedAt };
+      return { ok: true, intervalMin: mins, hasIntervalMin: true, status: chatSyncStatus, lastSyncedAt: chatLastSyncedAt };
     }
     case "GET_AUTO_CHAT_STATUS": {
       const d = await chrome.storage.local.get(["autoChatPollMin"]);
@@ -228,6 +242,7 @@ async function handleMessage(msg) {
         ok: true,
         active: chatSyncActive,
         status: chatSyncStatus,
+        hasIntervalMin: Boolean(d && d.autoChatPollMin !== undefined),
         intervalMin: Number(d && d.autoChatPollMin) || 0,
         lastSyncedAt: chatLastSyncedAt
       };

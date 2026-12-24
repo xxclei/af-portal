@@ -1,5 +1,5 @@
 // 运行在 af 求职看板页面（/job）：负责与看板前端握手并完成“一键绑定扩展”（免手工复制 URL 和 Token）。
-const BRIDGE_VERSION = "0.3.1";
+const BRIDGE_VERSION = "0.3.2";
 
 (function () {
   function announceReady() {
@@ -11,7 +11,9 @@ const BRIDGE_VERSION = "0.3.1";
           type: "EXT_READY",
           extVersion: BRIDGE_VERSION,
           boundServerUrl: (res && res.serverUrl) || "",
-          hasToken: Boolean(res && res.hasToken)
+          hasToken: Boolean(res && res.hasToken),
+          hasIntervalMin: Boolean(res && res.hasIntervalMin),
+          intervalMin: res && typeof res.intervalMin === "number" ? res.intervalMin : undefined
         },
         location.origin
       );
@@ -94,13 +96,16 @@ const BRIDGE_VERSION = "0.3.1";
 
     if (msg.type === "START_AUTO_CHAT_SYNC" || msg.type === "SET_AUTO_CHAT_POLL" || msg.type === "GET_AUTO_CHAT_STATUS") {
       chrome.runtime.sendMessage(msg, (res) => {
+        const hasInterval = Boolean(res && res.ok !== false && res.hasIntervalMin && typeof res.intervalMin === "number");
         window.postMessage(
           {
             source: "af-boss-ext",
             type: "CHAT_SYNC_STATUS",
+            ok: Boolean(res && res.ok !== false),
             active: Boolean(res && res.active),
             status: (res && (res.status || res.error)) || "",
-            intervalMin: (res && res.intervalMin) || 0,
+            hasIntervalMin: hasInterval,
+            intervalMin: hasInterval ? res.intervalMin : undefined,
             lastSyncedAt: (res && res.lastSyncedAt) || ""
           },
           location.origin
