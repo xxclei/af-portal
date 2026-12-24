@@ -461,6 +461,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "SEND_CHAT_FOLLOWUP") {
+    sendFollowupToChatTarget({
+      company: str(msg.company),
+      hrName: str(msg.hrName),
+      message: str(msg.message)
+    }).then(sendResponse);
+    return true;
+  }
+
   if (msg.type === "EXECUTE_APPLY") {
     executeSingleApply(msg.task).then(sendResponse);
     return true;
@@ -559,7 +568,7 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
     updateFloatingHUD(`${cityName} ·「${keyword}」第 ${round} 轮 · 已入库 <b>${allCollected.size} / ${maxJobs}</b> 岗`, true);
     if (freshBatch.length > 0) {
       try {
-        await chrome.runtime.sendMessage({
+        const ack = await chrome.runtime.sendMessage({
           type: "SEARCH_BATCH_UPLOAD",
           jobs: freshBatch,
           keyword,
@@ -568,6 +577,9 @@ async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
           maxJobs,
           round
         });
+        if (ack && ack.stop) {
+          jobScrollAborted = true;
+        }
       } catch (_) {}
     }
     return added;
@@ -811,6 +823,124 @@ async function autoScrollAndCollectChats(maxScrolls) {
   } catch (_) {}
 
   return { ok: true, chats: Array.from(allByKey.values()) };
+}
+
+function findChatCardElement(company, hrName) {
+  const candidates = Array.from(document.querySelectorAll(".friend-content, .geek-item, .user-list li, li[role='listitem'], [class*='friend-item']"));
+  const matchCard = (el) => {
+    const txt = str(el.textContent);
+    if (!txt || txt.length > 400) return false;
+    const hrOk = hrName ? txt.includes(hrName) : true;
+    const coOk = company ? txt.includes(company.slice(0, Math.min(4, company.length))) : true;
+    return hrOk && coOk;
+  };
+  const direct = candidates.find(matchCard);
+  if (direct) return direct;
+  // 兜底：从包含 HR 姓名的文本节点向上找可点击卡片
+  if (hrName) {
+    const nodes = document.querySelectorAll("span, p, div");
+    for (const el of nodes) {
+      if (el.children.length > 2) continue;
+      if (str(el.textContent) !== hrName) continue;
+      let box = el.parentElement;
+      for (let d = 0; d < 6 && box && box !== document.body; d++) {
+        if (matchCard(box)) return box;
+        box = box.parentElement;
+      }
+    }
+  }
+  return null;
+}
+
+async function sendFollowupToChatTarget({ company, hrName, message }) {
+  const risk0 = detectRiskOrCaptcha();
+  if (risk0) return { ok: false, risk: risk0 };
+  if (!message) return { ok: false, reason: "empty_message" };
+
+  // 1) 先在当前列表找，找不到则用左侧“搜索30天内的联系人”输入框快速定位
+  let card = findChatCardElement(company, hrName);
+  const searchIpt = document.querySelector('input[placeholder*="搜索"], .search-input input, .chat-search input');
+  if (!card && searchIpt && (company || hrName)) {
+    const q = hrName || company;
+    searchIpt.focus();
+    searchIpt.value = q;
+    searchIpt.dispatchEvent(new Event("input", { bubbles: true }));
+    await sleep(900);
+    card = findChatCardElement(company, hrName);
+  }
+  if (!card) {
+    // 兜底向下滚动联系人列表查找
+    const scroller = findChatScrollContainer();
+    for (let s = 0; s < 6 && !card; s++) {
+      scroller.scrollTop += Math.max(450, Math.floor((scroller.clientHeight || 600) * 0.85));
+      await sleep(700);
+      card = findChatCardElement(company, hrName);
+    }
+  }
+  if (!card) {
+    if (searchIpt && searchIpt.value) {
+      searchIpt.value = "";
+      searchIpt.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return { ok: false, reason: "contact_not_found" };
+  }
+
+  // 安全复核：仅对卡片仍显示 [已读] 且没有对方未读红点的联系人发送
+  const cardTxt = str(card.textContent);
+  if (!cardTxt.includes("[已读]") && !cardTxt.includes("已读")) {
+    return { ok: false, reason: "not_read_no_reply" };
+  }
+
+  card.scrollIntoView({ block: "center", behavior: "auto" });
+  card.click();
+  await sleep(1000);
+
+  const risk1 = detectRiskOrCaptcha();
+  if (risk1) return { ok: false, risk: risk1 };
+
+  // 2) 找到聊天输入框并写入自定义追问消息
+  const input = document.querySelector("#chat-input, .chat-input[contenteditable='true'], [contenteditable='true'].input-area, .chat-editor [contenteditable='true'], textarea.input-area, .chat-input");
+  if (!input) {
+    return { ok: false, reason: "chat_input_not_found" };
+  }
+
+  input.focus();
+  if (input.tagName === "TEXTAREA" || input.tagName === "INPUT") {
+    input.value = message;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  } else {
+    input.textContent = "";
+    try {
+      document.execCommand("insertText", false, message);
+    } catch (_) {}
+    if (!str(input.textContent)) {
+      input.textContent = message;
+    }
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, data: message, inputType: "insertText" }));
+  }
+  await sleep(450);
+
+  // 3) 点击发送按钮（或按 Enter 兜底）
+  let sendBtn = document.querySelector("button.btn-send:not([disabled]), .btn-send:not(.disabled), button.send-btn:not([disabled]), .chat-op .btn-send");
+  if (!sendBtn) {
+    sendBtn = Array.from(document.querySelectorAll("button, span, a")).find((el) => str(el.textContent) === "发送" && !el.disabled);
+  }
+  if (sendBtn) {
+    sendBtn.click();
+  } else {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+  }
+  await sleep(700);
+
+  // 清空搜索框恢复列表视图
+  if (searchIpt && searchIpt.value) {
+    searchIpt.value = "";
+    searchIpt.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  const risk2 = detectRiskOrCaptcha();
+  if (risk2) return { ok: false, risk: risk2 };
+  return { ok: true };
 }
 
 async function executeSingleApply(task) {

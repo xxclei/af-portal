@@ -147,6 +147,57 @@
     }
     input.ipt:focus, select.ipt:focus, textarea.ipt:focus { border-color: var(--accent); }
     textarea.ipt { width: 100%; min-height: 110px; resize: vertical; }
+    .kw-tags-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 260px;
+      padding: 5px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      cursor: text;
+      min-height: 38px;
+    }
+    .kw-tags-box:focus-within { border-color: var(--accent); }
+    .kw-chips { display: contents; }
+    .kw-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-size: 0.8rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .kw-chip button {
+      border: none;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      font-size: 0.9rem;
+      line-height: 1;
+      padding: 0 1px;
+      opacity: 0.75;
+    }
+    .kw-chip button:hover { opacity: 1; }
+    .kw-inline-ipt {
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.86rem;
+      flex: 1;
+      min-width: 140px;
+      padding: 2px 0;
+    }
 
     .job-table-wrap {
       overflow-x: auto;
@@ -397,13 +448,14 @@
               <option value="青岛">青岛</option>
               <option value="大连">大连</option>
             </select>
-            <select class="ipt" id="boss-search-jobtype" title="选择实习或全职">
-              <option value="all">类型：不限</option>
-              <option value="intern">实习（在校生）</option>
-              <option value="fulltime">全职</option>
-              <option value="campus">全职 · 应届校招</option>
+            <select class="ipt" id="boss-search-jobtype" title="选择实习或正职">
+              <option value="intern">实习</option>
+              <option value="fulltime">正职</option>
             </select>
-            <input class="ipt" id="boss-search-keywords" placeholder="岗位关键词（单个或逗号分隔，如：Go, Kubernetes, 后端）" style="min-width:220px;flex:1;" />
+            <div class="kw-tags-box" id="boss-kw-box" onclick="document.getElementById('boss-search-keywords').focus()">
+              <span class="kw-chips" id="boss-kw-chips"></span>
+              <input class="kw-inline-ipt" id="boss-search-keywords" placeholder="输入关键词按空格新增（最多并行 2 网页，如 devops 空格 go）" />
+            </div>
             <label style="font-size:0.8rem;color:var(--muted);white-space:nowrap;">数量上限：</label>
             <input class="ipt" id="boss-search-limit" list="boss-limit-presets" type="number" min="10" max="500" step="10" value="60" style="width:96px;" title="最多自动下拉加载多少个岗位（10-500）" />
             <datalist id="boss-limit-presets">
@@ -442,7 +494,7 @@
             <strong style="font-size:0.88rem;">🔄 自动脚本同步沟通 / 已交换 / 约面</strong>
             <span id="chat-auto-status" style="font-size:0.8rem;color:var(--muted);">可一键后台自动滚屏全量采集，也可开启定时巡检自动更新</span>
           </div>
-          <div class="toolbar" style="margin-bottom:0;">
+          <div class="toolbar" style="margin-bottom:8px;">
             <button class="btn ok" onclick="startAutoChatSync()">🔄 一键自动滚屏全量同步</button>
             <label style="font-size:0.82rem;color:var(--muted);">定时自动同步：</label>
             <select class="ipt" id="chat-poll-min" onchange="setAutoChatPoll(this.value)">
@@ -452,6 +504,12 @@
               <option value="30">每 30 分钟</option>
             </select>
           </div>
+          <div class="toolbar" style="margin-bottom:0;padding-top:8px;border-top:1px dashed var(--border);">
+            <input class="ipt" id="followup-msg" placeholder="自定义给「已读未回」HR 发送的追问消息..." style="flex:1;min-width:260px;" oninput="saveFollowupDraft(this.value)" />
+            <button class="btn primary" id="btn-followup-read" onclick="startFollowupRead()">💬 一键给已读未回发消息</button>
+            <button class="btn danger hidden" id="btn-followup-stop" onclick="stopFollowupRead()">停止发送</button>
+          </div>
+          <div id="followup-status" style="font-size:0.78rem;color:var(--muted);margin-top:6px;"></div>
         </div>
 
         <div class="toolbar">
@@ -723,12 +781,17 @@
       rejected: ["已结束", "low"]
     };
 
+    var cachedChatsList = [];
     async function loadChats() {
       var stage = document.getElementById("chat-stage").value;
       var unread = document.getElementById("chat-only-unread").checked ? "1" : "0";
       var data = await api("/job/api/chats?stage=" + encodeURIComponent(stage) + "&unread=" + unread);
       var box = document.getElementById("chat-list");
       var list = data.chats || [];
+      if (stage === "all" && unread === "0") {
+        cachedChatsList = list;
+        updateFollowupReadBtn();
+      }
       if (!list.length) {
         box.innerHTML = '<div style="color:var(--muted);padding:16px;text-align:center;">暂无该阶段的同步记录。请在 BOSS 网页的「沟通」或「面试」页点击扩展同步。</div>';
         return;
@@ -823,22 +886,75 @@
       if (p.search_city && BOSS_CITY_CODES[p.search_city]) {
         document.getElementById("boss-search-city").value = p.search_city;
       }
-      if (p.search_job_type) {
-        document.getElementById("boss-search-jobtype").value = p.search_job_type;
-      }
-      if (p.target_keywords) {
-        document.getElementById("boss-search-keywords").value = p.target_keywords;
-      }
+      document.getElementById("boss-search-jobtype").value = (p.search_job_type === "fulltime") ? "fulltime" : "intern";
+      setKeywordTagsFromString(p.target_keywords || "");
       if (p.search_limit) {
         document.getElementById("boss-search-limit").value = String(Math.min(500, Math.max(10, p.search_limit)));
       }
+    }
+
+    var searchKeywords = [];
+    function renderKeywordChips() {
+      var box = document.getElementById("boss-kw-chips");
+      if (!box) return;
+      box.innerHTML = searchKeywords.map(function(kw, idx){
+        return '<span class="kw-chip">' + esc(kw) +
+          '<button type="button" onclick="removeKeywordTag(' + idx + ');event.stopPropagation();" title="删除">×</button></span>';
+      }).join("");
+    }
+    function setKeywordTagsFromString(str) {
+      searchKeywords = [];
+      addKeywordTokens(str);
+    }
+    function addKeywordTokens(raw) {
+      var parts = String(raw || "").split(/[\s,，]+/).map(function(s){ return s.trim(); }).filter(Boolean);
+      parts.forEach(function(tok){
+        var exists = searchKeywords.some(function(x){ return x.toLowerCase() === tok.toLowerCase(); });
+        if (!exists) searchKeywords.push(tok);
+      });
+      renderKeywordChips();
+    }
+    function removeKeywordTag(idx) {
+      searchKeywords.splice(idx, 1);
+      renderKeywordChips();
+    }
+    function initKeywordTagInput() {
+      var ipt = document.getElementById("boss-search-keywords");
+      if (!ipt || ipt.__kwBound) return;
+      ipt.__kwBound = true;
+      ipt.addEventListener("keydown", function(e){
+        if (e.key === " " || e.key === "Enter" || e.key === "," || e.key === "，") {
+          if (ipt.value.trim()) {
+            e.preventDefault();
+            addKeywordTokens(ipt.value);
+            ipt.value = "";
+          } else if (e.key === " ") {
+            e.preventDefault();
+          }
+        } else if (e.key === "Backspace" && !ipt.value && searchKeywords.length > 0) {
+          searchKeywords.pop();
+          renderKeywordChips();
+        }
+      });
+      ipt.addEventListener("input", function(){
+        if (/[\s,，]/.test(ipt.value)) {
+          addKeywordTokens(ipt.value);
+          ipt.value = "";
+        }
+      });
+      ipt.addEventListener("blur", function(){
+        if (ipt.value.trim()) {
+          addKeywordTokens(ipt.value);
+          ipt.value = "";
+        }
+      });
     }
 
     async function saveProfile() {
       var payload = {
         resume_md: document.getElementById("pf-resume").value,
         search_city: document.getElementById("boss-search-city").value || "成都",
-        search_job_type: document.getElementById("boss-search-jobtype").value || "all",
+        search_job_type: document.getElementById("boss-search-jobtype").value || "intern",
         search_limit: Math.min(500, Math.max(10, Number(document.getElementById("boss-search-limit").value) || 60)),
         target_keywords: document.getElementById("pf-target").value,
         exclude_keywords: document.getElementById("pf-exclude").value,
@@ -853,7 +969,7 @@
       };
       await api("/job/api/profile", { method: "PUT", body: JSON.stringify(payload) });
       cachedProfile = payload;
-      document.getElementById("boss-search-keywords").value = payload.target_keywords || "";
+      setKeywordTagsFromString(payload.target_keywords || "");
       showToast("简历与风控规则已保存");
       loadStats();
     }
@@ -868,14 +984,18 @@
         showToast("扩展还是旧版本，请先去 chrome://extensions 点 ↻ 刷新扩展，再 F5 刷新本页面！");
         return;
       }
+      var kwIpt = document.getElementById("boss-search-keywords");
+      if (kwIpt && kwIpt.value.trim()) {
+        addKeywordTokens(kwIpt.value);
+        kwIpt.value = "";
+      }
       var cityName = document.getElementById("boss-search-city").value || "成都";
       var cityCode = BOSS_CITY_CODES[cityName] || "100010000";
-      var jobType = document.getElementById("boss-search-jobtype").value || "all";
-      var kwRaw = document.getElementById("boss-search-keywords").value.trim();
-      var keywords = kwRaw.replace(/，/g, ",").split(",").map(function(s){ return s.trim(); }).filter(Boolean);
+      var jobType = document.getElementById("boss-search-jobtype").value || "intern";
+      var keywords = searchKeywords.slice();
       var maxJobs = Math.min(500, Math.max(10, Number(document.getElementById("boss-search-limit").value) || 60));
       if (!keywords.length) {
-        showToast("请先输入至少一个岗位关键词，例如 Go");
+        showToast("请先输入至少一个岗位关键词，例如 devops（按空格确认）");
         return;
       }
       try {
@@ -888,8 +1008,9 @@
         cachedProfile = cur;
       } catch (_) {}
 
-      var typeLabel = { all: "不限", intern: "实习", fulltime: "全职", campus: "应届校招" }[jobType] || "不限";
-      document.getElementById("boss-search-status").textContent = "已启动自动滚屏搜岗：" + cityName + " · " + typeLabel + " · " + keywords.join(" / ") + "（上限 " + maxJobs + " 岗）...";
+      var typeLabel = (jobType === "fulltime") ? "正职" : "实习";
+      var conc = Math.min(2, keywords.length);
+      document.getElementById("boss-search-status").textContent = "已启动并行滚屏搜岗（最多 " + conc + " 网页同时）：" + cityName + " · " + typeLabel + " · " + keywords.join(" / ") + "（上限 " + maxJobs + " 岗）...";
       document.getElementById("btn-boss-search-stop").classList.remove("hidden");
       window.postMessage({
         source: "af-job-portal",
@@ -929,7 +1050,7 @@
     }
 
     // ---------- Chrome 扩展探测与一键绑定 ----------
-    var EXPECTED_EXT_VERSION = "0.3.3";
+    var EXPECTED_EXT_VERSION = "0.3.4";
     var extDetected = false;
     var extVersion = "";
     var extBoundOrigin = "";
@@ -1028,8 +1149,95 @@
           loadStats();
           loadChats();
         }
+      } else if (ev.data.type === "FOLLOWUP_STATUS") {
+        var fEl = document.getElementById("followup-status");
+        if (fEl && ev.data.status) fEl.textContent = ev.data.status;
+        var fStop = document.getElementById("btn-followup-stop");
+        if (fStop) fStop.classList.toggle("hidden", !ev.data.active);
+        if (!ev.data.active && followupPollTimer) {
+          clearInterval(followupPollTimer);
+          followupPollTimer = null;
+          loadStats();
+          loadChats();
+        }
       }
     });
+
+    var DEFAULT_FOLLOWUP_MSG = "您好！方便的话我可以先发一份完整简历供您参考，期待您的回复~";
+    var followupPollTimer = null;
+
+    function initFollowupDraft() {
+      var ipt = document.getElementById("followup-msg");
+      if (!ipt) return;
+      try {
+        var saved = localStorage.getItem("af-followup-msg");
+        ipt.value = saved !== null ? saved : DEFAULT_FOLLOWUP_MSG;
+      } catch (_) {
+        ipt.value = DEFAULT_FOLLOWUP_MSG;
+      }
+    }
+    function saveFollowupDraft(val) {
+      try { localStorage.setItem("af-followup-msg", String(val || "")); } catch (_) {}
+    }
+    function getReadNoReplyTargets(list) {
+      return (list || []).filter(function(c){
+        return c.stage === "read" && c.last_sender === "me" && !c.need_human && (!c.unread_count || c.unread_count === 0);
+      });
+    }
+    function updateFollowupReadBtn() {
+      var btn = document.getElementById("btn-followup-read");
+      if (!btn) return;
+      var cnt = getReadNoReplyTargets(cachedChatsList).length;
+      btn.textContent = "💬 一键给已读未回发消息" + (cnt > 0 ? (" (" + cnt + ")") : "");
+    }
+    async function startFollowupRead() {
+      if (!extDetected) {
+        showToast("请先在 Chrome 加载并绑定「af BOSS直聘求职伴侣」扩展");
+        return;
+      }
+      if (extVersion !== EXPECTED_EXT_VERSION) {
+        showToast("请先去 chrome://extensions 点 ↻ 刷新扩展到 v" + EXPECTED_EXT_VERSION + "，再刷新本页！");
+        return;
+      }
+      var msg = (document.getElementById("followup-msg").value || "").trim();
+      if (!msg) {
+        showToast("请先在输入框填写要发送的追问消息");
+        document.getElementById("followup-msg").focus();
+        return;
+      }
+      saveFollowupDraft(msg);
+      // 实时拉取最新全部沟通，精准筛选「已读未回」目标
+      var data = await api("/job/api/chats?stage=read&unread=0");
+      var targets = getReadNoReplyTargets(data.chats || []);
+      if (!targets.length) {
+        showToast("当前没有「已读未回」的沟通对象");
+        return;
+      }
+      var previewNames = targets.slice(0, 6).map(function(t){ return (t.company || "未知") + "·" + (t.hr_name || "HR"); }).join("、");
+      if (targets.length > 6) previewNames += " 等共 " + targets.length + " 位";
+      if (!confirm("将按安全间隔（4~8秒/条）向 " + targets.length + " 位「已读未回」HR 发送消息：\n\n目标：" + previewNames + "\n内容：「" + msg + "」\n\n确认开始发送？")) {
+        return;
+      }
+      document.getElementById("followup-status").textContent = "已启动追问任务（共 " + targets.length + " 位），正在打开 BOSS 沟通页逐个发送...";
+      document.getElementById("btn-followup-stop").classList.remove("hidden");
+      window.postMessage({
+        source: "af-job-portal",
+        type: "START_FOLLOWUP_READ",
+        message: msg,
+        targets: targets.map(function(t){
+          return { id: t.id, company: t.company || "", hrName: t.hr_name || "", jobTitle: t.job_title || "" };
+        })
+      }, location.origin);
+
+      clearInterval(followupPollTimer);
+      followupPollTimer = setInterval(function(){
+        window.postMessage({ source: "af-job-portal", type: "GET_FOLLOWUP_STATUS" }, location.origin);
+      }, 1500);
+    }
+    function stopFollowupRead() {
+      window.postMessage({ source: "af-job-portal", type: "STOP_FOLLOWUP_READ" }, location.origin);
+      document.getElementById("followup-status").textContent = "已发送停止指令...";
+    }
 
     var chatSyncPollTimer = null;
     function startAutoChatSync() {
@@ -1088,6 +1296,8 @@
     }
 
     (async function init(){
+      initKeywordTagInput();
+      initFollowupDraft();
       try {
         var savedPoll = localStorage.getItem("af-chat-poll-min");
         if (savedPoll !== null) applyChatPollUI(Number(savedPoll) || 0);

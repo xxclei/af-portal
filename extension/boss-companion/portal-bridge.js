@@ -1,5 +1,5 @@
 // 运行在 af 求职看板页面（/job）：负责与看板前端握手并完成“一键绑定扩展”（免手工复制 URL 和 Token）。
-const BRIDGE_VERSION = "0.3.3";
+const BRIDGE_VERSION = "0.3.4";
 
 (function () {
   function announceReady() {
@@ -107,6 +107,22 @@ const BRIDGE_VERSION = "0.3.3";
             hasIntervalMin: hasInterval,
             intervalMin: hasInterval ? res.intervalMin : undefined,
             lastSyncedAt: (res && res.lastSyncedAt) || ""
+          },
+          location.origin
+        );
+      });
+      return;
+    }
+
+    if (msg.type === "START_FOLLOWUP_READ" || msg.type === "STOP_FOLLOWUP_READ" || msg.type === "GET_FOLLOWUP_STATUS") {
+      chrome.runtime.sendMessage(msg, (res) => {
+        window.postMessage(
+          {
+            source: "af-boss-ext",
+            type: "FOLLOWUP_STATUS",
+            ok: Boolean(res && res.ok !== false),
+            active: Boolean(res && res.active),
+            status: (res && (res.status || res.error)) || ""
           },
           location.origin
         );
