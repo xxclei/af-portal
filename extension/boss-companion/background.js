@@ -315,14 +315,34 @@ async function runAutoChatSync({ maxScrolls = 8, trigger = "自动同步" } = {}
       createdTemp = true;
     }
 
-    await waitTabComplete(chatTabId, 20000);
-    await sleep(4000);
+    await waitTabComplete(chatTabId, 16000);
+    await sleep(1800);
+
+    // 并行在后台拉取「面试页」，节省串行等待时间
+    const interviewPromise = (async () => {
+      let intTabId = null;
+      try {
+        const t2 = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/interview", active: false });
+        intTabId = t2.id;
+        await waitTabComplete(intTabId, 14000);
+        await sleep(1600);
+        const resInt = await chrome.tabs.sendMessage(intTabId, { type: "COLLECT_CHATS" }).catch(() => null);
+        if (resInt && resInt.ok && Array.isArray(resInt.chats) && resInt.chats.length > 0) {
+          const up2 = await callBackend("/job/api/sync/chats", "POST", { chats: resInt.chats });
+          return { synced: Number(up2.synced || 0), alerted: Number(up2.alerted || 0) };
+        }
+      } catch (_) {
+      } finally {
+        if (intTabId) await chrome.tabs.remove(intTabId).catch(() => {});
+      }
+      return { synced: 0, alerted: 0 };
+    })();
 
     let resChat = null;
     try {
       resChat = await chrome.tabs.sendMessage(chatTabId, { type: "AUTO_SCROLL_AND_COLLECT_CHATS", maxScrolls });
     } catch (_) {
-      await sleep(2500);
+      await sleep(1500);
       resChat = await chrome.tabs.sendMessage(chatTabId, { type: "AUTO_SCROLL_AND_COLLECT_CHATS", maxScrolls });
     }
 
@@ -343,29 +363,12 @@ async function runAutoChatSync({ maxScrolls = 8, trigger = "自动同步" } = {}
       totalAlerted += Number(up.alerted || 0);
     }
 
-    // 2. 顺手静默拉取一次「面试页」确保全部约面记录同步到位
-    chatSyncStatus = `${trigger}：已同步 ${totalSynced} 条沟通，正在核对约面列表...`;
-    let intTabId = createdTemp ? chatTabId : null;
-    if (!intTabId) {
-      const t2 = await chrome.tabs.create({ url: "https://www.zhipin.com/web/geek/interview", active: false });
-      intTabId = t2.id;
-      createdTemp = true;
-    } else {
-      await chrome.tabs.update(intTabId, { url: "https://www.zhipin.com/web/geek/interview" });
-    }
-    await waitTabComplete(intTabId, 16000);
-    await sleep(3000);
-    try {
-      const resInt = await chrome.tabs.sendMessage(intTabId, { type: "COLLECT_CHATS" });
-      if (resInt && resInt.ok && Array.isArray(resInt.chats) && resInt.chats.length > 0) {
-        const up2 = await callBackend("/job/api/sync/chats", "POST", { chats: resInt.chats });
-        totalSynced += Number(up2.synced || 0);
-        totalAlerted += Number(up2.alerted || 0);
-      }
-    } catch (_) {}
+    const intRes = await interviewPromise;
+    totalSynced += intRes.synced;
+    totalAlerted += intRes.alerted;
 
-    if (createdTemp && intTabId) {
-      await chrome.tabs.remove(intTabId).catch(() => {});
+    if (createdTemp && chatTabId) {
+      await chrome.tabs.remove(chatTabId).catch(() => {});
     }
 
     const now = new Date();
@@ -387,8 +390,8 @@ async function ensureChatTabAlive(tabId) {
   } catch (_) {}
   if (!alive) {
     await chrome.tabs.reload(tabId);
-    await waitTabComplete(tabId, 20000);
-    await sleep(3000);
+    await waitTabComplete(tabId, 16000);
+    await sleep(1800);
   }
 }
 
@@ -426,8 +429,8 @@ async function runFollowupReadLoop({ targets, message }) {
     await Promise.all(
       workerTabIds.map(async (tid, idx) => {
         if (idx >= existing.length) {
-          await waitTabComplete(tid, 20000);
-          await sleep(3000);
+          await waitTabComplete(tid, 16000);
+          await sleep(1800);
         } else {
           await ensureChatTabAlive(tid);
         }
@@ -485,8 +488,8 @@ async function runFollowupReadLoop({ targets, message }) {
         updateStatusText();
 
         if (nextIdx < targets.length && followupActive) {
-          const waitSec = 3 + Math.floor(Math.random() * 4);
-          for (let s = 0; s < waitSec && followupActive; s++) await sleep(1000);
+          const waitMs = 1200 + Math.floor(Math.random() * 1000);
+          await sleep(waitMs);
         }
       }
     };

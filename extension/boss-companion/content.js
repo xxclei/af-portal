@@ -808,8 +808,8 @@ async function autoScrollAndCollectChats(maxScrolls) {
 
     const beforeTop = scroller.scrollTop;
     const beforeSize = allByKey.size;
-    scroller.scrollTop = beforeTop + Math.max(420, Math.floor(scroller.clientHeight * 0.85));
-    await sleep(1600);
+    scroller.scrollTop = beforeTop + Math.max(700, Math.floor((scroller.clientHeight || 600) * 1.15));
+    await sleep(550);
     absorb();
 
     if (scroller.scrollTop === beforeTop && allByKey.size === beforeSize) {
@@ -895,39 +895,46 @@ async function sendFollowupToChatTarget({ company, hrName, message }) {
   const clearSearch = async () => {
     if (searchIpt && searchIpt.value) {
       setNativeInputValue(searchIpt, "");
-      await sleep(500);
+      await sleep(220);
     }
+  };
+  const pollFindCard = async (maxMs) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < maxMs) {
+      const hit = findChatCardElement(company, hrName);
+      if (hit) return hit;
+      await sleep(140);
+    }
+    return findChatCardElement(company, hrName);
   };
 
   // 1) 先在当前列表找
   let card = findChatCardElement(company, hrName);
 
-  // 2) 找不到则用左侧“搜索联系人”输入公司名（比姓氏更精准）定位
+  // 2) 找不到则用左侧“搜索联系人”输入公司名（比姓氏更精准）定位，找到立刻继续不死等
   if (!card && searchIpt && (company || hrName)) {
     const q = company || hrName;
     searchIpt.focus();
     setNativeInputValue(searchIpt, q);
     searchIpt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-    await sleep(1100);
-    card = findChatCardElement(company, hrName);
+    card = await pollFindCard(750);
     if (!card && hrName && q !== hrName) {
       setNativeInputValue(searchIpt, hrName);
-      await sleep(1000);
-      card = findChatCardElement(company, hrName);
+      card = await pollFindCard(700);
     }
   }
 
-  // 3) 若搜索框没搜出，清空搜索框并从列表顶部向下滚屏查找
+  // 3) 若搜索框没搜出，清空搜索框并从列表顶部快速向下滚屏查找
   if (!card) {
     await clearSearch();
     const scroller = findChatScrollContainer();
     scroller.scrollTop = 0;
-    await sleep(500);
+    await sleep(220);
     card = findChatCardElement(company, hrName);
     for (let s = 0; s < 14 && !card; s++) {
       const prev = scroller.scrollTop;
-      scroller.scrollTop = prev + Math.max(420, Math.floor((scroller.clientHeight || 550) * 0.85));
-      await sleep(550);
+      scroller.scrollTop = prev + Math.max(560, Math.floor((scroller.clientHeight || 550) * 1.0));
+      await sleep(240);
       card = findChatCardElement(company, hrName);
       if (scroller.scrollTop === prev) break;
     }
@@ -949,13 +956,19 @@ async function sendFollowupToChatTarget({ company, hrName, message }) {
   card.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   card.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   card.click();
-  await sleep(1100);
+
+  // 轮询等待右侧输入框就绪（最多 900ms，就绪立刻写入）
+  let input = null;
+  for (let w = 0; w < 8; w++) {
+    await sleep(120);
+    input = findChatEditorInput();
+    if (input && w >= 2) break;
+  }
 
   const risk1 = detectRiskOrCaptcha();
   if (risk1) return { ok: false, risk: risk1 };
 
   // 4) 找到右侧聊天输入框并写入自定义追问消息
-  const input = findChatEditorInput();
   if (!input) {
     await clearSearch();
     return { ok: false, reason: "未找到右侧聊天输入框" };
@@ -982,7 +995,7 @@ async function sendFollowupToChatTarget({ company, hrName, message }) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
   }
-  await sleep(500);
+  await sleep(220);
 
   // 5) 点击发送按钮（或按 Enter 兜底）
   let sendBtn = document.querySelector("button.btn-send:not([disabled]), .btn-send:not(.disabled), button.send-btn:not([disabled]), .chat-op .btn-send");
@@ -999,14 +1012,14 @@ async function sendFollowupToChatTarget({ company, hrName, message }) {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
     input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
   }
-  await sleep(650);
+  await sleep(320);
 
   // 若点击发送按钮后输入框仍有残余文字，再补一次 Enter
   const remainingText = str(input.tagName === "TEXTAREA" || input.tagName === "INPUT" ? input.value : input.textContent);
   if (remainingText === message) {
     input.focus();
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
-    await sleep(600);
+    await sleep(300);
   }
 
   await clearSearch();

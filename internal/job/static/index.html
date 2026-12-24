@@ -1050,7 +1050,7 @@
     }
 
     // ---------- Chrome 扩展探测与一键绑定 ----------
-    var EXPECTED_EXT_VERSION = "0.3.10";
+    var EXPECTED_EXT_VERSION = "0.3.11";
     var extDetected = false;
     var extVersion = "";
     var extBoundOrigin = "";
@@ -1221,7 +1221,7 @@
       }
       var previewNames = targets.slice(0, 6).map(function(t){ return (t.company || "未知") + "·" + (t.hr_name || "HR"); }).join("、");
       if (targets.length > 6) previewNames += " 等共 " + targets.length + " 位";
-      if (!confirm("将按安全间隔（4~8秒/条）向 " + targets.length + " 位「已读未回」HR 发送消息：\n\n目标：" + previewNames + "\n内容：「" + msg + "」\n\n确认开始发送？")) {
+      if (!confirm("将使用 2 网页并发（约 1.5~2.5 秒/条）向 " + targets.length + " 位「已读未回」HR 发送消息：\n\n目标：" + previewNames + "\n内容：「" + msg + "」\n\n确认开始发送？")) {
         return;
       }
       document.getElementById("followup-status").textContent = "已启动追问任务（共 " + targets.length + " 位），正在打开 BOSS 沟通页逐个发送...";
