@@ -386,6 +386,8 @@ function detectRiskOrCaptcha() {
   return "";
 }
 
+let jobScrollAborted = false;
+
 // ---------- 4. 响应 popup / background 指令 ----------
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || !msg.type) return;
@@ -396,15 +398,23 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse({ ok: false, risk });
       return;
     }
-    const merged = new Map(cachedJobs);
-    scrapeJobsFromDOM().forEach((j) => {
-      const k = j.external_id || `${j.company}|${j.title}`;
-      const old = merged.get(k) || {};
-      merged.set(k, Object.assign({}, old, j, {
-        description: (j.description && j.description.length > (old.description || "").length) ? j.description : (old.description || j.description || "")
-      }));
-    });
-    sendResponse({ ok: true, jobs: Array.from(merged.values()) });
+    sendResponse({ ok: true, jobs: collectMergedJobs() });
+    return;
+  }
+
+  if (msg.type === "AUTO_SCROLL_COLLECT_JOBS") {
+    jobScrollAborted = false;
+    autoScrollAndCollectJobs({
+      maxJobs: Math.min(500, Math.max(10, Number(msg.maxJobs) || 60)),
+      keyword: str(msg.keyword),
+      cityName: str(msg.cityName)
+    }).then(sendResponse);
+    return true;
+  }
+
+  if (msg.type === "STOP_SCROLL_JOBS") {
+    jobScrollAborted = true;
+    sendResponse({ ok: true });
     return;
   }
 
@@ -428,6 +438,133 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 });
+
+function collectMergedJobs() {
+  const merged = new Map(cachedJobs);
+  scrapeJobsFromDOM().forEach((j) => {
+    const k = j.external_id || `${j.company}|${j.title}`;
+    const old = merged.get(k) || {};
+    merged.set(k, Object.assign({}, old, j, {
+      description: (j.description && j.description.length > (old.description || "").length) ? j.description : (old.description || j.description || "")
+    }));
+  });
+  return Array.from(merged.values());
+}
+
+function findJobScrollContainers() {
+  const containers = [];
+  const add = (el) => {
+    if (el && !containers.includes(el)) containers.push(el);
+  };
+  // 1) 优先探测职位列表卡片所在的最近独立可滚动父容器（兼容 BOSS 新版双栏无限下拉）
+  const sample = document.querySelector(".job-card-wrapper, .job-card-box, li.job-card-left");
+  let cur = sample && sample.parentElement;
+  while (cur && cur !== document.body) {
+    const style = window.getComputedStyle(cur);
+    if ((style.overflowY === "auto" || style.overflowY === "scroll") && cur.scrollHeight > cur.clientHeight + 30) {
+      add(cur);
+    }
+    cur = cur.parentElement;
+  }
+  // 2) 常见显式容器 + 整页滚动兜底
+  [".job-list-container", ".search-job-result", ".rec-job-list", ".job-list-box"].forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (el && el.scrollHeight > el.clientHeight + 30) add(el);
+  });
+  add(document.scrollingElement || document.documentElement);
+  return containers;
+}
+
+async function autoScrollAndCollectJobs({ maxJobs, keyword, cityName }) {
+  const uploadedKeys = new Set();
+  const allCollected = new Map();
+  let staleRounds = 0;
+  let round = 0;
+  const maxRounds = Math.min(80, Math.max(12, Math.ceil(maxJobs / 8) + 8));
+
+  const harvestAndFlush = async () => {
+    const freshBatch = [];
+    for (const j of collectMergedJobs()) {
+      const k = j.external_id || `${j.company}|${j.title}`;
+      if (!k) continue;
+      if (!allCollected.has(k) && allCollected.size < maxJobs) {
+        allCollected.set(k, j);
+      }
+      if (allCollected.has(k) && !uploadedKeys.has(k)) {
+        uploadedKeys.add(k);
+        freshBatch.push(j);
+      }
+    }
+    if (freshBatch.length > 0) {
+      try {
+        await chrome.runtime.sendMessage({
+          type: "SEARCH_BATCH_UPLOAD",
+          jobs: freshBatch,
+          keyword,
+          cityName,
+          collectedCount: allCollected.size,
+          maxJobs,
+          round
+        });
+      } catch (_) {}
+    }
+  };
+
+  await harvestAndFlush();
+
+  while (!jobScrollAborted && allCollected.size < maxJobs && round < maxRounds) {
+    const risk = detectRiskOrCaptcha();
+    if (risk) return { ok: false, risk, collected: allCollected.size };
+
+    round++;
+    const beforeCount = allCollected.size;
+    const containers = findJobScrollContainers();
+    let moved = false;
+    containers.forEach((el) => {
+      const prevTop = el.scrollTop;
+      const step = Math.max(650, Math.floor((el.clientHeight || window.innerHeight) * 0.9));
+      el.scrollTop = prevTop + step;
+      if (el.scrollTop > prevTop) moved = true;
+    });
+    window.scrollBy({ top: Math.max(700, Math.floor(window.innerHeight * 0.9)), behavior: "smooth" });
+
+    // 如果页面底部有“没有更多了”提示，标记准备收尾
+    const bodyText = (document.body && document.body.innerText) || "";
+    const hitBottomText = /没有更多了|已经到底了|暂无更多职位/.test(bodyText);
+
+    // 随机等待 1.8~3.0s 让 BOSS 异步加载下一批岗位
+    const waitMs = 1800 + Math.floor(Math.random() * 1200);
+    await sleep(waitMs);
+    await harvestAndFlush();
+
+    if (allCollected.size >= maxJobs) break;
+
+    if (allCollected.size === beforeCount) {
+      // 尝试点击传统“下一页”按钮（如果该城市/版本仍使用分页条）
+      const nextBtn = document.querySelector(".options-pages a.next:not(.disabled), .ui-icon-arrow-right");
+      if (nextBtn && !moved) {
+        nextBtn.click();
+        await sleep(3000);
+        await harvestAndFlush();
+      }
+      if (allCollected.size === beforeCount) {
+        staleRounds++;
+        if (hitBottomText || staleRounds >= 3) break;
+      } else {
+        staleRounds = 0;
+      }
+    } else {
+      staleRounds = 0;
+    }
+  }
+
+  return {
+    ok: true,
+    aborted: jobScrollAborted,
+    collected: allCollected.size,
+    jobs: Array.from(allCollected.values())
+  };
+}
 
 function stageWeight(s) {
   return { interview: 5, exchanged: 4, read: 3, communicated: 2, rejected: 1 }[s] || 0;

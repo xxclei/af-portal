@@ -292,11 +292,11 @@
         <!-- 按地区 + 关键词一键驱动本机插件去 BOSS 搜索并同步 -->
         <div class="ai-box" style="margin-top:0;margin-bottom:14px;padding:12px 14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
-            <strong style="font-size:0.88rem;">🔍 一键按地区 + 关键词去 BOSS 搜索同步岗位</strong>
-            <span id="boss-search-status" style="font-size:0.8rem;color:var(--muted);">设置地区和关键词后点击按钮，将自动驱动本机 Chrome 扩展低频翻页抓取并评分</span>
+            <strong style="font-size:0.88rem;">🔍 一键按地区 + 关键词自动滚屏搜索 BOSS 全量岗位</strong>
+            <span id="boss-search-status" style="font-size:0.8rem;color:var(--muted);">选择地区、关键词和数量上限后点击按钮，扩展将自动不断往下翻滚加载并实时入库</span>
           </div>
           <div class="toolbar" style="margin-bottom:0;">
-            <select class="ipt" id="boss-search-city" style="min-width:110px;">
+            <select class="ipt" id="boss-search-city" style="min-width:105px;">
               <option value="成都">成都</option>
               <option value="全国">全国</option>
               <option value="北京">北京</option>
@@ -317,15 +317,17 @@
               <option value="青岛">青岛</option>
               <option value="大连">大连</option>
             </select>
-            <input class="ipt" id="boss-search-keywords" placeholder="岗位关键词（逗号分隔，例如：Go, Kubernetes, 后端开发）" style="min-width:260px;flex:1;" />
-            <select class="ipt" id="boss-search-pages" title="每个关键词抓取页数">
-              <option value="1">每词 1 页</option>
-              <option value="2" selected>每词 2 页</option>
-              <option value="3">每词 3 页</option>
-              <option value="4">每词 4 页</option>
-              <option value="5">每词 5 页</option>
-            </select>
-            <button class="btn ok" id="btn-boss-search" onclick="startBossSearch()">🚀 去 BOSS 搜索同步</button>
+            <input class="ipt" id="boss-search-keywords" placeholder="岗位关键词（单个或逗号分隔，如：Go, Kubernetes, 后端）" style="min-width:250px;flex:1;" />
+            <label style="font-size:0.8rem;color:var(--muted);white-space:nowrap;">数量上限：</label>
+            <input class="ipt" id="boss-search-limit" list="boss-limit-presets" type="number" min="10" max="500" step="10" value="60" style="width:96px;" title="最多自动下拉加载多少个岗位（10-500）" />
+            <datalist id="boss-limit-presets">
+              <option value="30"></option>
+              <option value="60"></option>
+              <option value="100"></option>
+              <option value="200"></option>
+              <option value="300"></option>
+            </datalist>
+            <button class="btn ok" id="btn-boss-search" onclick="startBossSearch()">🚀 自动滚屏搜索入库</button>
             <button class="btn danger hidden" id="btn-boss-search-stop" onclick="stopBossSearch()">停止</button>
           </div>
         </div>
@@ -696,8 +698,8 @@
       if (p.target_keywords) {
         document.getElementById("boss-search-keywords").value = p.target_keywords;
       }
-      if (p.search_pages) {
-        document.getElementById("boss-search-pages").value = String(Math.min(5, Math.max(1, p.search_pages)));
+      if (p.search_limit) {
+        document.getElementById("boss-search-limit").value = String(Math.min(500, Math.max(10, p.search_limit)));
       }
     }
 
@@ -705,7 +707,7 @@
       var payload = {
         resume_md: document.getElementById("pf-resume").value,
         search_city: document.getElementById("boss-search-city").value || "成都",
-        search_pages: Number(document.getElementById("boss-search-pages").value) || 2,
+        search_limit: Math.min(500, Math.max(10, Number(document.getElementById("boss-search-limit").value) || 60)),
         target_keywords: document.getElementById("pf-target").value,
         exclude_keywords: document.getElementById("pf-exclude").value,
         blacklist_company: document.getElementById("pf-blacklist").value,
@@ -734,22 +736,21 @@
       var cityCode = BOSS_CITY_CODES[cityName] || "100010000";
       var kwRaw = document.getElementById("boss-search-keywords").value.trim();
       var keywords = kwRaw.replace(/，/g, ",").split(",").map(function(s){ return s.trim(); }).filter(Boolean);
-      var maxPages = Number(document.getElementById("boss-search-pages").value) || 2;
+      var maxJobs = Math.min(500, Math.max(10, Number(document.getElementById("boss-search-limit").value) || 60));
       if (!keywords.length) {
-        showToast("请先输入至少一个岗位关键词，例如 Go, 后端");
+        showToast("请先输入至少一个岗位关键词，例如 Go");
         return;
       }
-      // 同步把地区与关键词保存到云端 Profile
       try {
         var cur = cachedProfile || (await api("/job/api/profile"));
         cur.search_city = cityName;
-        cur.search_pages = maxPages;
+        cur.search_limit = maxJobs;
         cur.target_keywords = keywords.join(",");
         await api("/job/api/profile", { method: "PUT", body: JSON.stringify(cur) });
         cachedProfile = cur;
       } catch (_) {}
 
-      document.getElementById("boss-search-status").textContent = "正在通知本机 Chrome 扩展打开 BOSS 搜索（" + cityName + " · " + keywords.join(" / ") + "）...";
+      document.getElementById("boss-search-status").textContent = "已启动自动滚屏搜岗：" + cityName + " · " + keywords.join(" / ") + "（目标上限 " + maxJobs + " 岗）...";
       document.getElementById("btn-boss-search-stop").classList.remove("hidden");
       window.postMessage({
         source: "af-job-portal",
@@ -757,7 +758,7 @@
         cityName: cityName,
         cityCode: cityCode,
         keywords: keywords,
-        maxPages: maxPages
+        maxJobs: maxJobs
       }, location.origin);
 
       clearInterval(searchPollTimer);

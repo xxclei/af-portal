@@ -53,7 +53,7 @@
           cityName: msg.cityName,
           cityCode: msg.cityCode,
           keywords: msg.keywords,
-          maxPages: msg.maxPages
+          maxJobs: msg.maxJobs
         },
         (res) => {
           window.postMessage(
