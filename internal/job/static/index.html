@@ -510,6 +510,7 @@
             <input class="ipt" id="followup-msg" placeholder="自定义追问消息（可用于已读未回或对方未读）..." style="flex:1;min-width:240px;" oninput="saveFollowupDraft(this.value)" />
             <button class="btn primary" id="btn-followup-read" onclick="startFollowupByStage('read','已读未回')">💬 一键给已读未回发消息</button>
             <button class="btn" id="btn-followup-unread" onclick="startFollowupByStage('communicated','未读')">📨 一键给未读发消息</button>
+            <button class="btn" id="btn-reset-unread-fu" onclick="resetUnreadFollowups()" title="清空所有未读联系人的「已追问」状态，使其可再次参与一键群发">🧹 清空未读追问状态</button>
             <button class="btn danger hidden" id="btn-followup-stop" onclick="stopFollowupRead()">停止发送</button>
           </div>
           <div id="followup-status" style="font-size:0.78rem;color:var(--muted);margin-top:6px;"></div>
@@ -1183,15 +1184,24 @@
       try { localStorage.setItem("af-followup-msg", String(val || "")); } catch (_) {}
     }
     function getFollowupTargets(list, targetStage) {
-      var curFollowup = ((document.getElementById("followup-msg") || {}).value || "").trim();
       return (list || []).filter(function(c){
         if (c.stage !== targetStage || c.need_human || (c.unread_count && c.unread_count > 0)) return false;
         if (c.followup_sent_at) return false;
         var msg = String(c.last_message || "").trim();
-        if (curFollowup && msg && msg === curFollowup) return false;
-        var looksLikeSelf = c.last_sender === "me" || c.last_sender === "unknown" || !msg || /^(\[已读\]|\[送达\]|您好，我是|你好，我是)/.test(msg);
+        var looksLikeSelf = c.last_sender === "me" || c.last_sender === "unknown" || !msg || /^(\[已读\]|\[送达\]|您好，我是|你好，我是|您好！方便的话我可以)/.test(msg);
         return looksLikeSelf;
       });
+    }
+    async function resetUnreadFollowups() {
+      if (!confirm("确定清空所有「未读（已沟通）」联系人的「已追问」状态吗？\n\n清空后，这些未读联系人将重新计入「📨 一键给未读发消息」列表。")) {
+        return;
+      }
+      var res = await api("/job/api/chats/reset-followup", {
+        method: "POST",
+        body: JSON.stringify({ stage: "communicated" })
+      });
+      showToast("已清空 " + (res.reset || 0) + " 位未读联系人的已追问状态");
+      await loadChats();
     }
     function updateFollowupReadBtn() {
       var btnRead = document.getElementById("btn-followup-read");

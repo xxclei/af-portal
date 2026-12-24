@@ -33,6 +33,7 @@ type Store interface {
 	UpsertChat(ctx context.Context, c ChatThread) (ChatThread, bool, error)
 	ResolveChat(ctx context.Context, id int64, stage string) error
 	MarkChatFollowupSent(ctx context.Context, id int64, message string) error
+	ResetChatFollowups(ctx context.Context, stage string) (int64, error)
 	ListChats(ctx context.Context, stageFilter string, onlyUnread bool, limit int) ([]ChatThread, error)
 
 	EnqueueApply(ctx context.Context, jobID int64, greeting string) (ApplyTask, error)
@@ -341,6 +342,22 @@ func (m *MemoryStore) MarkChatFollowupSent(_ context.Context, id int64, message 
 	cur.LastTimeText = now.In(chinaTZ).Format("01-02 15:04")
 	cur.UpdatedAt = now
 	return nil
+}
+
+func (m *MemoryStore) ResetChatFollowups(_ context.Context, stage string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for _, c := range m.chats {
+		if stage != "" && stage != "all" && c.Stage != stage {
+			continue
+		}
+		if c.FollowupSentAt != nil {
+			c.FollowupSentAt = nil
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (m *MemoryStore) ListChats(_ context.Context, stageFilter string, onlyUnread bool, limit int) ([]ChatThread, error) {
@@ -1114,6 +1131,21 @@ func (s *MySQLStore) MarkChatFollowupSent(ctx context.Context, id int64, message
 		}
 	}
 	return nil
+}
+
+func (s *MySQLStore) ResetChatFollowups(ctx context.Context, stage string) (int64, error) {
+	var res sql.Result
+	var err error
+	if stage != "" && stage != "all" {
+		res, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET followup_sent_at = NULL WHERE stage = ? AND followup_sent_at IS NOT NULL`, stage)
+	} else {
+		res, err = s.db.ExecContext(ctx, `UPDATE chat_threads SET followup_sent_at = NULL WHERE followup_sent_at IS NOT NULL`)
+	}
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 func (s *MySQLStore) ListChats(ctx context.Context, stageFilter string, onlyUnread bool, limit int) ([]ChatThread, error) {

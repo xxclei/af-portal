@@ -294,4 +294,16 @@ func TestResolveChatPersistsUntilNewHRMessage(t *testing.T) {
 	if getFirst().FollowupSentAt == nil {
 		t.Fatalf("expected followup_sent_at to be set")
 	}
+
+	// 6. Reset followups for that stage -> clears followup_sent_at
+	resetReq := httptest.NewRequest(http.MethodPost, "/job/api/chats/reset-followup", bytes.NewBufferString(`{"stage":"all"}`))
+	resetReq.Header.Set("X-API-Token", "tok-123")
+	resetRec := httptest.NewRecorder()
+	mux.ServeHTTP(resetRec, resetReq)
+	if resetRec.Code != http.StatusOK {
+		t.Fatalf("reset followup failed: %d %s", resetRec.Code, resetRec.Body.String())
+	}
+	if getFirst().FollowupSentAt != nil {
+		t.Fatalf("expected followup_sent_at to be cleared after reset")
+	}
 }

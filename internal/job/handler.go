@@ -88,6 +88,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /job/api/sync/chats", h.protected(h.handleSyncChats))
 	mux.HandleFunc("GET /job/api/chats", h.protected(h.handleListChats))
+	mux.HandleFunc("POST /job/api/chats/reset-followup", h.protected(h.handleResetChatFollowups))
 	mux.HandleFunc("POST /job/api/chats/{id}/resolve", h.protected(h.handleResolveChat))
 	mux.HandleFunc("POST /job/api/chats/{id}/followup-sent", h.protected(h.handleMarkChatFollowupSent))
 
@@ -686,6 +687,23 @@ func (h *Handler) handleMarkChatFollowupSent(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) handleResetChatFollowups(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Stage string `json:"stage"`
+	}
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024)).Decode(&req)
+	stage := strings.TrimSpace(req.Stage)
+	if stage == "" {
+		stage = StageCommunicated
+	}
+	n, err := h.store.ResetChatFollowups(r.Context(), stage)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reset": n, "stage": stage})
 }
 
 func (h *Handler) handleListTasks(w http.ResponseWriter, r *http.Request) {
